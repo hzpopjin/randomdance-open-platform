@@ -1,64 +1,50 @@
-# 数据导出
+# 段落确认与导出
 
-导出接口允许超级管理员和主办方调用；主办方只能导出自己名下场次的数据，越权场次返回 `404 场次不存在`。
+## 读取场次歌单
 
-管理端提供路演报名与歌单投稿的 Excel 导出，均为超级管理员或主办方接口。
+主办或管理员请求 `GET /desk/events/:event/lineup`。`:event` 是场次编号，响应包含 `eventId`、`cancelled` 和 `rows`。每行代表一个播放位置。
 
-::: tip 不走响应包裹
-导出接口标注了 `@SkipResponseWrap()`，**不**返回 `{ code, message, data }` 包裹结构，而是直接返回 `.xlsx` 二进制流（`StreamableFile`）：
+- `group` 为当前分组标识，`count` 为已收录需求数。`votes` 列举每种原始需求、票数和当前可用性。
+- `options` 是当前允许选择的段落。`selected` 为最终段落，未确定时为空。`reason` 提示待处理原因。
+- `token` 是本行的修订凭据，只用于防止多人覆盖。访问仍需要登录令牌和场次权限。
 
-- `Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`
-- `Content-Disposition: attachment; filename*=UTF-8''<编码后的文件名>`
+| `state` | 规则 |
+| --- | --- |
+| `automatic` | 没有人工决定，所有已收录需求一致且段落仍可用 |
+| `confirmed` | 主办已确认，本次投票和曲目版本仍匹配 |
+| `pending` | 需求冲突、段落或音频发生变化、曲目下架、手填分类冲突，或原有确认已失效 |
 
-客户端应以文件下载方式处理响应，而非解析 JSON。
-:::
+同一库内曲目按本地编号分组。歌手和歌名一致的手填请求加入相应曲目。仅含手填的同曲，若分类不同，需先回到[投稿详情](/api/submission)统一分类。已下架曲目没有候选段落，须先恢复曲目或调整审核结果。
 
-## 导出路演报名
+## 写入最终段落
 
-<span class="m m-get">GET</span> `/admin/roadshow/registrations/export` · 超级管理员 / 主办方
+请求 `PATCH /desk/events/:event/lineup/:group`，使用刚读取的 `group`、`token` 和候选段落的 `key`。
 
-**查询参数**
-
-| 参数 | 类型 | 必填 | 说明 |
-|------|------|------|------|
-| `session_id` | number | 是 | 要导出的场次 ID；缺失时返回 `400`「请选择要导出的活动场次」 |
-| `status` | string | 否 | 按报名状态过滤 |
-
-```bash
-curl -X GET "http://localhost:3002/api/v1/admin/roadshow/registrations/export?session_id=1" \
-  -H "Authorization: Bearer <admin_token>" \
-  -o roadshow-registrations.xlsx
+```json
+{ "token": "替换为当前行的修订凭据", "choice": "hook" }
 ```
 
-::: tip 导出顺序与选位
-选位功能启用后，导出行顺序由报名的 `sort_order`（空值排后）再按 `id` 决定，并新增**中场分隔行**与**选位标签列**。未编排的场次 `sort_order` 全为 `null`，退化为原 `id` 顺序，向后兼容。导出坚持代码式构建表头，不依赖任何 `.xlsx` 模板资产。
-:::
+主办可以选定当前可用的任一段落。若其他人已经操作、投票发生变化或段落失效，返回 `409`。请重新读取该场歌单并人工核对。取消的场次不能写入确认。
 
-## 导出歌单投稿
+## 工作簿
 
-<span class="m m-get">GET</span> `/admin/submissions/export` · 超级管理员 / 主办方
+`GET /desk/events/:event/workbook?kind=all` 返回 XLSX 流。每次下载按同一数据库快照重新计算。
 
-**查询参数**
+| `kind` | 范围 |
+| --- | --- |
+| `all` | 全部分类，默认 |
+| `home` | 宅舞 |
+| `standard` | KPOP、其他和未分类 |
 
-| 参数 | 类型 | 必填 | 说明 |
-|------|------|------|------|
-| `session_id` | number | 是 | 要导出的场次 ID；缺失时返回 `400`「请选择要导出的活动场次」 |
+四张表的用途如下。
 
-```bash
-curl -X GET "http://localhost:3002/api/v1/admin/submissions/export?session_id=1" \
-  -H "Authorization: Bearer <admin_token>" \
-  -o submissions.xlsx
-```
+1. **待播清单**。只收录自动采用或已确认的歌曲，每组最多一个最终段落。
+2. **待确认**。列出尚未解决的曲目、票数和原因。
+3. **段落统计**。对照原始选择、票数、可用状态和最终结果。
+4. **逐条投稿**。保留所有审核状态、参考、备注、原始分类与当前分类。已收录的同曲明细随汇总分类导出，未计入的按条目当前分类导出。
 
-## 错误处理
+工作簿不含曲库文件或存储路径。现场开始前请检查待确认表，并以最近一次审核和选段后的导出为准。
 
-导出接口在参数缺失或场次无数据时，仍会抛出 `HttpException`（如 `400`），此时返回的是标准 `{ code, message, data }` 错误结构而非文件流。客户端应先判断响应的 `Content-Type`：
+## 路演报名导出
 
-- 为 `application/vnd...sheet` → 保存为文件；
-- 为 `application/json` → 按 [错误码约定](/api/errors) 处理。
-
-## 相关接口
-
-- 报名管理列表与字段：[路演报名](/api/roadshow-registration)
-- 投稿管理列表与统计：[歌单投稿](/api/submission)
-- 编排顺序来源：[路演选位](/api/roadshow-position)
+使用 `GET /admin/roadshow/registrations/export?session_id=7`。`session_id` 必填，可按 `status` 筛选。返回的 XLSX 与歌单工作簿相互独立，包含路演编排顺序和素材信息。请仅向活动工作人员分发包含联系方式或临时访问地址的文件。

@@ -1,142 +1,95 @@
-# 快速开始 / 部署
+# 安装与部署
 
-本页介绍开放平台的后端、前端部署方式，环境变量配置，默认管理员账号，以及 Nginx 托管与 API 基础路径。
+本指南使用 Node.js 24、npm 11、MySQL 8.4 和 Bash。三个目录各自包含锁文件，请分别执行 `npm ci`。2.0 仅提供独立空库初始化，旧数据库和旧令牌不适用。
 
-## API 基础路径
+## 1. 生成本地配置
 
-后端在 `main.ts` 中通过 `app.setGlobalPrefix('api/v1')` 设置全局前缀，因此：
-
-```
-所有接口基础路径 = http://<host>:<port>/api/v1
-```
-
-例如登录接口的完整地址为 `POST http://localhost:3002/api/v1/auth/login`。
-
-::: tip 本文档中的路径约定
-除特别说明外，本文档所有接口路径均**省略** `/api/v1` 前缀，仅书写资源路径（如 `/auth/login`）。实际调用时请自行补全为 `/api/v1/auth/login`。
-:::
-
-静态上传文件（本地存储模式）通过 `app.useStaticAssets(..., { prefix: '/uploads' })` 暴露在 `/uploads/<filename>`，**不带** `/api/v1` 前缀。
-
-## 后端部署
+为本实例建立独立的 `utf8mb4` 空库，给专用账号授予该库内的建表和读写权限。建表完成后可以换用仅具备运行期读写权限的账号。
 
 ```bash
 cd backend
-cp .env.example .env      # 编辑数据库与 JWT 配置
-npm install
-npm run build             # 编译 TypeScript 到 dist/
-npm run seed:admin        # 创建默认管理员账号（admin / admin123）
-npm run start:prod        # 或用 PM2 托管：pm2 start dist/main.js --name chaojifather-api
+npm ci
+umask 077
+cp -n .env.example .env
+openssl rand -hex 32
 ```
 
-服务默认监听 `PORT`（缺省 `3002`），启动后控制台输出：
+用最后一条命令的本地输出填入 `.env` 的 `JWT_SECRET`，再填写数据库连接信息。请勿将密钥发到聊天、工单或仓库。
 
-```
-Backend service is running on http://localhost:3002
-API base: http://localhost:3002/api/v1
+| 变量 | 用途 |
+| --- | --- |
+| `DB_HOST`、`DB_PORT` | 默认 `127.0.0.1` 和 `3306` |
+| `DB_DATABASE`、`DB_USERNAME`、`DB_PASSWORD` | 本实例专用的数据库、账号和密码，均必填 |
+| `JWT_SECRET` | 独立随机值，至少 32 字节。更换后需要重新登录 |
+| `JWT_EXPIRES_IN` | 默认 `7d`，建议使用含单位的有效期 |
+| `BIND_HOST`、`PORT` | 默认只监听 `127.0.0.1:3002` |
+| `CATALOG_MEDIA_DIR` | 私有曲库文件目录，默认工作目录的 `private-catalog` |
+| `UPLOAD_DIR` | 路演本地上传目录，默认工作目录的 `uploads`，可经 `/uploads/` 公开访问 |
+| `OBJECT_STORAGE_CONFIG_ENCRYPTION_KEY` | 可选。配置 TOS 时使用另行生成的独立随机值，至少 32 字节 |
+| `PUSH_CONFIG_ENCRYPTION_KEY` | 可选。通知功能使用独立的 32 字节随机值，以标准 Base64 保存，可用 `openssl rand -base64 32` 生成 |
+| `PUSH_LIVE_ENABLED` | 默认 `false`。保持关闭即可进行本地模拟 |
+
+两个媒体目录应放在持久化磁盘上。不要把曲库目录、数据库、配置或源码映射到 Web 静态目录。若需要保护路演视频，请先配置[私有对象存储](/api/upload-tos)。单独备份可选功能的密钥，直接更换会使对应的已保存凭据不可读。
+
+## 2. 初始化并启动 API
+
+在 `backend` 目录运行以下命令。密码从交互终端读取，仅传给本次初始化进程。
+
+```bash
+npm run build
+npm run db:init
+read -rs -p '初始密码（至少 12 个字符，最多 72 字节）' BOOTSTRAP_PASSWORD
+echo
+BOOTSTRAP_PASSWORD="$BOOTSTRAP_PASSWORD" npm run seed:admin
+unset BOOTSTRAP_PASSWORD
+npm run start:prod
 ```
 
-## 前端部署
+- `db:init` 检查库内是否已有表。遇到非空库会退出。若初始化意外中断，先检查连接和权限，再使用新空库重试。
+- `seed:admin` 创建用户名 `admin`，已有管理员时跳过。不要把初始化密码长期保存到服务环境。
+- 后续启动只需 `npm run start:prod`。不会自动同步表结构。
+
+另开终端执行 `curl -fsS http://127.0.0.1:3002/open/v2/appearance`，应返回 `code` 为 `0` 的主题配置。
+
+## 3. 启动网页和文档
+
+从仓库根目录打开新的终端启动网页。
 
 ```bash
 cd admin-web
-npm install
-npm run dev      # 开发模式 http://localhost:5173
-npm run build    # 生产构建到 dist/
+npm ci
+npm run dev
 ```
 
-构建产物 `admin-web/dist/` 为静态 SPA，交由 Nginx 托管。
+Vite 会把 `/open/v2` 和 `/uploads` 转到本地 API。按终端提示访问网页，用初始化的管理员账号登录。发布前执行 `npm run build`，输出目录为 `admin-web/dist`。
 
-## 文档站部署（本站）
+文档站可独立构建。开发时在 `docs-site` 下运行 `npm ci` 和 `npm run docs:dev`，发布时运行 `npm run docs:build`。将 `docs-site/.vitepress/dist` 中的文件放在站点 `/docs/` 下。
 
-```bash
-cd docs-site
-npm install
-npm run docs:build    # 构建静态站到 .vitepress/dist/
-npm run docs:dev      # 本地预览（默认 http://localhost:5173）
-```
+## 4. 同源托管
 
-文档站为**独立工程**，不进入 backend / admin-web 构建链，产物为纯静态 HTML，可由 Nginx 直接托管并接入 CDN 缓存，无需登录。
-
-## 环境变量
-
-后端 `.env`：
-
-| 变量 | 说明 | 默认值 / 是否必填 |
-|------|------|------|
-| `DB_TYPE` | 数据库类型 | `mysql` |
-| `DB_HOST` | 数据库地址 | `127.0.0.1` |
-| `DB_PORT` | 数据库端口 | `3306` |
-| `DB_USERNAME` | 数据库用户 | 必填 |
-| `DB_PASSWORD` | 数据库密码 | 必填 |
-| `DB_DATABASE` | 数据库名 | 必填 |
-| `JWT_SECRET` | JWT 签名密钥 | 必填（生产务必改为随机强密钥） |
-| `JWT_EXPIRES_IN` | Token 过期时间 | `7d` |
-| `PORT` | 后端监听端口 | `3002` |
-| `FASTAPI_BASE_URL` | FastAPI 音源服务地址 | `https://chunyin.jilllees.top:8443/api` |
-| `OBJECT_STORAGE_CONFIG_ENCRYPTION_KEY` | TOS 配置密文加密密钥（可选） | 缺省回退使用 `JWT_SECRET` |
-
-::: warning 关于 TOS 配置加密密钥
-对象存储的 AccessKeySecret 以密文（AES-256-GCM）存储，加密密钥回退链为 `OBJECT_STORAGE_CONFIG_ENCRYPTION_KEY` → `JWT_SECRET`。由于目标平台已有 `JWT_SECRET`，开箱即用、零新增必填变量。但若计划轮换 `JWT_SECRET`，**建议显式配置** `OBJECT_STORAGE_CONFIG_ENCRYPTION_KEY`，否则已存的 TOS Secret 将无法解密。
-:::
-
-## 默认管理员
-
-执行 `npm run seed:admin` 后创建：
-
-| 用户名 | 密码 | 角色 |
-|--------|------|------|
-| `admin` | `admin123` | 管理员（role = 1） |
-
-::: danger 首次部署后请立即修改管理员密码
-可通过 `PATCH /admin/profile` 更新密码，详见 [鉴权机制](/guide/authentication)。
-:::
-
-## Nginx 托管建议
-
-一个典型的三站点（前端 SPA + 后端 API + 文档站）Nginx 配置骨架：
+生产环境在 TLS 入口提供网页和 API。下面是 Nginx 站点内部的示例，假设已将网页构建产物放在 `/srv/rd-open/web`，文档构建产物放在其 `docs` 子目录。请按部署环境调整路径。
 
 ```nginx
-server {
-    listen 80;
-    server_name chaojifather.me;
-
-    # 前端 SPA（admin-web/dist）
-    root /www/wwwroot/chaojifather.me/admin-web/dist;
-    index index.html;
-    location / {
-        try_files $uri $uri/ /index.html;
-    }
-
-    # 后端 API 反向代理到 NestJS（保留 /api/v1 前缀）
-    location /api/v1/ {
-        proxy_pass http://127.0.0.1:3002;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        client_max_body_size 100m;   # 与后端上传上限对齐
-    }
-
-    # 本地上传静态资源（未启用 TOS 时）
-    location /uploads/ {
-        proxy_pass http://127.0.0.1:3002;
-        proxy_set_header Host $host;
-    }
-
-    # 文档站（docs-site/.vitepress/dist）
-    location /docs/ {
-        alias /www/wwwroot/chaojifather.me/docs-site/.vitepress/dist/;
-        try_files $uri $uri/ /docs/index.html;
-    }
+root /srv/rd-open/web;
+location ^~ /open/v2/ {
+    client_max_body_size 32m;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_pass http://127.0.0.1:3002;
+}
+location ^~ /uploads/ {
+    proxy_pass http://127.0.0.1:3002;
+}
+location ^~ /docs/ {
+    try_files $uri $uri.html $uri/ =404;
+}
+location / {
+    try_files $uri $uri/ /index.html;
 }
 ```
 
-::: tip 文档站独立域名 / 子路径
-若以子路径（如 `/docs/`）托管，请在 `.vitepress/config.mts` 中补充 `base: '/docs/'`，否则静态资源路径会 404。独立域名托管则无需设置 `base`。
-:::
+保留 API 请求完整路径。曲库文件通过登录接口提供，切勿为其增加静态映射。按站点容量对注册、游客登录、上传和下载设置访问频率与并发限制。路演大视频使用私有桶直传，不经过上述反向代理的请求体限制。
 
-## 下一步
+## 5. 上线前验收
 
-- 了解如何获取 Token 并调用受保护接口：[鉴权机制](/guide/authentication)。
-- 浏览全部接口：[API 参考 · 总览](/api/overview)。
+分别用管理员、主办、参与者检查登录、曲库检索、表单提交、审核和下载。确认跨主办访问被拒绝，撤销的会话无法继续访问，待确认曲目不会进入待播清单。备份数据库、上传和曲库文件时保留三者的一致性。

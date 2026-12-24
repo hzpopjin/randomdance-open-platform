@@ -1,146 +1,59 @@
 # Random Dance Open Platform
 
-随机舞蹈中文站开放平台（`randomdance-open-platform`）
+随机舞蹈开放平台 2.0 面向独立办活动的团队。主办方可以创建场次、收集歌单、审核路演报名、编排位次，并导出现场使用的 Excel。参与者可以用浏览器选歌、指定段落和查看审核结果。
 
-Random Dance Chinese Site Open Platform — 独立部署的随机舞蹈活动报名与歌单投稿管理平台。
+**2.0 从空库开始部署。** 本仓库自带登录、会话、曲库和媒体管理。每个实例使用自己的数据库、密钥和获授权的素材。没有预置账号密码、音乐文件、外部曲库代理或跨站登录。旧版接口、令牌和数据库不适用。
 
-## 概述
+## 先试一场活动
 
-本项目是 apps.randomdance.cn 私有项目的公开改进版本，采用独立的用户名/UID 体系和本地 JWT 鉴权，可独立部署，供第三方主办方使用。
+1. 管理员在曲库添加曲目，或用 Excel 模板批量比对后导入。可以分别维护歌曲别名、歌手共享别名、关联词共享别名和自定义段落。
+2. 管理员或主办方创建场次。参与者在同一张投稿单选择多首歌，也可以手填歌曲。每首歌选择一个段落，改选时保留参考和备注。
+3. 主办方审核投稿，在汇总中处理段落冲突。仅已收录的投票进入汇总。每首歌最多占一个播放位置，待确认项另表列出。
+4. 下载全部、宅舞或常规歌单。工作簿包含待播清单、待确认、段落统计和逐条投稿。路演报名与选位另有独立的编排和导出入口。
 
-本仓库独立演进，会定期从私有项目中选择性迁移适合公开平台的功能、修复和改进，同时保留自身的实现与产品取舍。两个项目的功能、配置与发布时间不保证一致，本仓库并非私有项目的完整镜像。
+## 本地启动
 
-核心功能：
-- **路演报名**：用户提交表演曲目、成员与联系方式，管理员审核与 Excel 导出
-- **随舞歌单投稿**：用户从曲库选择或添加自定义歌曲投稿，管理员审核、统计与 Excel 导出
-- **场次管理**：管理员创建、编辑、取消、删除活动场次
-- **用户系统**：本地注册/登录、JWT 鉴权、角色管理（管理员/普通用户）
-- **管理后台**：仪表盘、场次管理、报名管理、投稿管理、歌曲库、用户管理、系统日志、客户端事件、云端配置
-- **音源服务**：复用 FastAPI 音源服务进行歌曲查询与播放
-
-## 技术栈
-
-| 层级 | 技术 |
-|------|------|
-| 前端 | React 19 + TypeScript + Ant Design 6 + Vite 8 |
-| 后端 | NestJS 11 + TypeORM + MySQL |
-| 鉴权 | 本地 JWT（用户名/密码注册登录） |
-| 部署 | Nginx + PM2 |
-| 音源 | FastAPI（外部服务，通过 Nginx 代理） |
-
-## 目录结构
-
-```
-randomdance-open-platform/
-├── admin-web/          前端 React SPA
-│   ├── src/
-│   │   ├── config/     路由配置、全局常量
-│   │   ├── types/      TypeScript 类型定义
-│   │   ├── services/   API 服务层
-│   │   ├── stores/     Zustand 状态管理
-│   │   ├── utils/      工具函数（请求封装、设备信息）
-│   │   ├── components/ 公共组件（布局、守卫、标签）
-│   │   └── pages/      页面组件
-│   └── dist/           构建产物
-├── backend/            后端 NestJS API
-│   ├── src/
-│   │   ├── modules/    业务模块
-│   │   │   ├── auth/       认证（注册/登录/JWT）
-│   │   │   ├── users/      用户实体
-│   │   │   ├── sessions/   场次
-│   │   │   ├── roadshow/   路演报名
-│   │   │   ├── submissions/ 歌单投稿
-│   │   │   ├── songs/      歌曲库
-│   │   │   ├── upload/     文件上传
-│   │   │   ├── admin/      管理后台控制器
-│   │   │   ├── system-logs/ 系统日志
-│   │   │   ├── client-events/ 客户端事件
-│   │   │   └── client-config/ 云端配置
-│   │   ├── common/     公共工具（拦截器、过滤器、守卫、DTO）
-│   │   └── app.module.ts
-│   └── dist/           编译产物
-├── docs/               开发文档
-└── README.md
-```
-
-## 快速开始
-
-### 后端
+使用 Node.js 24、npm 11 和 MySQL 8.4。先准备一个空的 `utf8mb4` 数据库，并分配仅可访问该库的独立账号。以下命令从仓库根目录开始，在 Bash 中运行。
 
 ```bash
 cd backend
-cp .env.example .env  # 编辑数据库配置
-npm install
+npm ci
+umask 077
+cp -n .env.example .env
+# 在本地编辑 .env，填写数据库参数及 JWT_SECRET
 npm run build
-npm run seed:admin    # 创建管理员账号（admin / admin123）
-npm run start:prod    # 或 pm2 start dist/main.js --name chaojifather-api
+npm run db:init
+read -rs -p '设置初始管理员密码（至少 12 个字符，最多 72 字节）' BOOTSTRAP_PASSWORD
+echo
+BOOTSTRAP_PASSWORD="$BOOTSTRAP_PASSWORD" npm run seed:admin
+unset BOOTSTRAP_PASSWORD
+npm run start:prod
 ```
 
-### 前端
+`JWT_SECRET` 可以在本机用 `openssl rand -hex 32` 生成。管理员用户名为 `admin`。初始化工具拒绝操作非空库，后端正常启动不会修改表结构。请单独保管配置，避免将密钥写入仓库或浏览器构建变量。
+
+另开终端启动 Web 端。
 
 ```bash
 cd admin-web
-npm install
-npm run dev    # 开发模式 http://localhost:5173
-npm run build  # 生产构建到 dist/
+npm ci
+npm run dev
 ```
 
-### 环境变量
+打开 Vite 打印的本地地址。浏览器通过同源 `/open/v2` 访问 API，开发代理指向 `127.0.0.1:3002`。生产环境请只提供构建产物，曲库目录必须置于所有静态目录之外。
 
-后端 `.env`：
+## 开发文档
 
-| 变量 | 说明 | 默认值 |
-|------|------|--------|
-| DB_HOST | 数据库地址 | 127.0.0.1 |
-| DB_PORT | 数据库端口 | 3306 |
-| DB_USERNAME | 数据库用户 | - |
-| DB_PASSWORD | 数据库密码 | - |
-| DB_DATABASE | 数据库名 | - |
-| JWT_SECRET | JWT 密钥 | - |
-| JWT_EXPIRES_IN | Token 过期时间 | 7d |
-| PORT | 后端端口 | 3002 |
-| FASTAPI_BASE_URL | FastAPI 音源地址 | https://chunyin.jilllees.top:8443/api |
+| 主题 | 入口 |
+| --- | --- |
+| 安装、部署、可选能力 | [部署指南](docs-site/guide/getting-started.md) |
+| 认证与角色 | [登录与权限](docs-site/guide/authentication.md) |
+| 曲库与表格 | [检索、导入、段落和试听](docs-site/api/song.md) |
+| 投稿与导出 | [表单与审核](docs-site/api/submission.md) · [汇总与 Excel](docs-site/api/export.md) |
+| 开发和测试 | [目录索引](docs/README.md) · [后端](docs/backend.md) · [前端](docs/frontend.md) |
+| 版本变化 | [更新记录](CHANGELOG.md) |
 
-## 默认管理员
-
-| 用户名 | 密码 |
-|--------|------|
-| admin | admin123 |
-
-> 首次部署后请立即修改管理员密码。
-
-## API 概览
-
-基础路径：`/api/v1`
-
-详见 [开发文档](docs/README.md)。
-
-## 与原平台 (apps.randomdance.cn) 的差异
-
-| 方面 | 原平台 | 开放平台 |
-|------|--------|---------|
-| 用户系统 | WordPress JWT | 本地用户名/密码 + JWT |
-| 积分系统 | WordPress 积分 | 无 |
-| 支付功能 | 支付宝/微信支付 | 无 |
-| 直拍预约 | 完整直拍流程 | 无 |
-| 短信通知 | 阿里云短信 | 无 |
-| 微信通知 | 微信服务通知 | 无 |
-| 实名认证 | 三要素核验 | 无 |
-| 音源服务 | FastAPI | 复用同一 FastAPI |
-| 核心功能 | 路演报名 + 歌单投稿 | 路演报名 + 歌单投稿 ✅ |
-| 部署方式 | 绑定 WordPress | 独立部署 |
-
-## 功能迁移与维护
-
-- 定期评估 apps.randomdance.cn 私有项目中的功能、修复与改进，按本平台的需求选择性迁移。
-- 迁移以独立部署和公开使用为前提，适配本平台的用户体系、配置和业务流程。
-- 迁移内容通过本仓库的提交记录说明；未迁移的功能及实现差异以本仓库源码和文档为准。
-- 私有项目的凭据、用户数据和内部配置不属于公开仓库内容。
-
-## 开源说明
-
-本平台设计为可独立部署的开源项目，不依赖任何第三方用户系统。
-第三方主办方只需配置自己的 MySQL 数据库和 Node.js 运行环境即可使用。
+`docs-site` 下执行 `npm ci` 和 `npm run docs:dev` 可在本地阅读完整文档。服务端的通知发送默认关闭。本地模拟不会向设备投递消息。
 
 ## License
 

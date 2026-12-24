@@ -16,6 +16,7 @@ export default function UserHeader() {
   const dropdownItems = [
     { key: 'home', icon: <HomeOutlined />, label: '返回首页' },
     { key: 'profile', icon: <UserOutlined />, label: '个人信息' },
+    ...(!isGuest ? [{ key: 'notifications', icon: <SettingOutlined />, label: '活动通知与设备同意' }] : []),
     ...(isAdmin ? [{ key: 'admin', icon: <SettingOutlined />, label: '管理后台' }] : []),
     { type: 'divider' as const },
     { key: 'logout', icon: <LogoutOutlined />, label: '退出登录', danger: true },
@@ -25,6 +26,7 @@ export default function UserHeader() {
     switch (key) {
       case 'home': navigate('/'); break;
       case 'profile': navigate('/profile'); break;
+      case 'notifications': navigate('/notifications'); break;
       case 'admin': navigate('/admin'); break;
       case 'logout': logout(); break;
     }

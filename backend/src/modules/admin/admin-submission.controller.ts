@@ -1,194 +1,170 @@
-import { Controller, Get, Put, Post, Delete, Param, Query, Body, UseGuards, HttpException, HttpStatus, StreamableFile } from '@nestjs/common';
+import {
+  BadRequestException, Body, ConflictException, Controller, Delete, Get, NotFoundException,
+  Param, Patch, Post, Query, StreamableFile, UseGuards,
+} from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
+import { DataSource, EntityManager, In } from 'typeorm';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
-import { UserRole } from '../users/entities/user.entity';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, In } from 'typeorm';
-import { Submission, SubmissionStatus } from '../submissions/entities/submission.entity';
-import { PaginationDto } from '../../common/dto/pagination.dto';
-import { SubmissionExportService } from './submission-export.service';
-import { SkipResponseWrap } from '../../common/decorators/skip-response-wrap.decorator';
-import { Session } from '../sessions/entities/session.entity';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
-import { isOrganizer, applySessionScope, assertSessionOwned, assertRegistrationsOwned, ScopeUser } from '../../common/utils/organizer-scope';
-
-/** 合法审核状态白名单（与 SubmissionStatus 枚举、导出 statusMap 一致）。 */
-const VALID_SUBMISSION_STATUS = [SubmissionStatus.PENDING, SubmissionStatus.APPROVED, SubmissionStatus.REJECTED] as const;
+import { SkipResponseWrap } from '../../common/decorators/skip-response-wrap.decorator';
+import { fields, integer, items, option, param, text } from '../../common/utils/input';
+import { applySessionScope, assertSessionOwned, ScopeUser } from '../../common/utils/organizer-scope';
+import { Session } from '../sessions/entities/session.entity';
+import { UserRole } from '../users/entities/user.entity';
+import { CATEGORIES } from '../songs/entities/song.entity';
+import { trackIdentity } from '../songs/catalog';
+import { Submission, SubmissionStatus } from '../submissions/entities/submission.entity';
+import { SubmissionSong } from '../submissions/entities/submission-song.entity';
+import { entryDetails } from '../submissions/entries';
+import { EXPORT_KINDS, SubmissionExportService } from './submission-export.service';
+import { LineupService } from './lineup.service';
 
 @UseGuards(AuthGuard('jwt'), RolesGuard)
 @Roles(UserRole.ADMIN, UserRole.ORGANIZER)
-@Controller('admin/submissions')
+@Controller('desk')
 export class AdminSubmissionController {
-  constructor(
-    @InjectRepository(Submission) private subRepo: Repository<Submission>,
-    @InjectRepository(Session) private sessionRepo: Repository<Session>,
-    private readonly exportService: SubmissionExportService,
-  ) {}
+  constructor(private db: DataSource, private exports: SubmissionExportService, private lineup: LineupService) {}
 
-  /** 主办方对单个场次归属校验（不存在或越权 → 404）；超管跳过查询。 */
-  private async assertSessionAccess(sessionId: number, user: ScopeUser) {
-    if (!isOrganizer(user)) return;
-    const session = await this.sessionRepo.findOne({ where: { id: sessionId } });
-    if (!session) throw new HttpException('场次不存在', HttpStatus.NOT_FOUND);
-    assertSessionOwned(session, user);
+  private scoped(actor: ScopeUser) {
+    return applySessionScope(this.db.createQueryBuilder(Submission, 's')
+      .innerJoinAndSelect('s.session', 'event')
+      .leftJoinAndSelect('s.songs', 'songs'), actor, 'event');
   }
 
-  /**
-   * 批量投稿前置校验：ids 必须全部存在（缺失 → 400「部分投稿不存在」，杜绝静默放行），
-   * 再做归属 fail closed 校验（主办方含任一非自身数据 → 403）；超管跳过归属校验。
-   */
-  private async assertSubmissionsAccess(ids: number[], user: ScopeUser) {
-    const uniqueIds = Array.from(new Set(ids));
-    const subs = await this.subRepo.find({ where: { id: In(uniqueIds) }, relations: ['session'] });
-    if (subs.length !== uniqueIds.length) throw new HttpException('部分投稿不存在', HttpStatus.BAD_REQUEST);
-    assertRegistrationsOwned(subs, user);
-  }
-
-  /** 批量入口 ids 规范化：非数组 / 非正整数过滤后为空集合 → 400（与 roadshow 侧同构）。 */
-  private normalizeIds(raw: unknown): number[] {
-    const ids = Array.isArray(raw) ? raw.map(Number).filter((n) => Number.isInteger(n) && n > 0) : [];
-    if (ids.length === 0) throw new HttpException('请提供要操作的投稿 ID 列表', HttpStatus.BAD_REQUEST);
-    return ids;
-  }
-
-  /** 审核状态白名单校验：非法值（含带空格 / 脏值）→ 400，避免污染 ?status= 过滤与分组统计。 */
-  private requireStatus(raw: unknown): SubmissionStatus {
-    const value = String(raw ?? '').trim();
-    if (!(VALID_SUBMISSION_STATUS as readonly string[]).includes(value)) {
-      throw new HttpException('审核状态无效', HttpStatus.BAD_REQUEST);
-    }
-    return value as SubmissionStatus;
-  }
-
-  @Get()
-  async findAll(@Query() query: PaginationDto & { status?: string; session_id?: number; keyword?: string }, @CurrentUser() user: ScopeUser) {
-    const { page = 1, page_size = 10, status, session_id, keyword } = query;
-    const qb = this.subRepo.createQueryBuilder('s')
-      .leftJoinAndSelect('s.session', 'session')
-      .leftJoinAndSelect('s.user', 'user')
-      .leftJoinAndSelect('s.songs', 'songs');
-    if (status) qb.andWhere('s.status = :status', { status });
-    if (session_id) qb.andWhere('s.session_id = :sessionId', { sessionId: session_id });
-    if (keyword) {
-      qb.andWhere('(user.username LIKE :kw OR user.nickname LIKE :kw OR user.phone LIKE :kw)', { kw: `%${keyword}%` });
-    }
-    applySessionScope(qb, user, 'session');
-    const [list, total] = await qb.orderBy('s.created_at', 'DESC')
-      .skip((page - 1) * page_size).take(page_size).getManyAndCount();
-
+  @Get('requests')
+  async list(@CurrentUser() actor: ScopeUser, @Query() query: unknown) {
+    const args = fields(query, ['page', 'page_size', 'session_id', 'keyword', 'status']);
+    const page = param(args.page ?? '1', '页码', 100000);
+    const page_size = param(args.page_size ?? '10', '每页数量', 100);
+    const qb = this.scoped(actor).innerJoin('s.user', 'u').addSelect(['u.id', 'u.nickname', 'u.username']);
+    if (args.status) qb.andWhere('s.status = :status', { status: option(args.status, Object.values(SubmissionStatus), '状态') });
+    if (args.session_id) qb.andWhere('s.session_id = :id', { id: param(args.session_id) });
+    const keyword = text(args.keyword, '搜索词', 64, true);
+    if (keyword) qb.andWhere('(LOCATE(:kw, u.username) > 0 OR LOCATE(:kw, u.nickname) > 0)', { kw: keyword });
+    const [list, total] = await qb.orderBy('s.id', 'DESC').skip((page - 1) * page_size).take(page_size).getManyAndCount();
     return {
-      list: list.map((s) => ({
-        id: s.id, user_id: s.user_id, user_nickname: s.user?.nickname || '',
-        username: s.user?.username || '', user_phone: s.user?.phone || '',
-        session_id: s.session_id, session_name: s.session?.name || '',
-        status: s.status, review_comment: s.review_comment,
-        song_count: s.songs?.length || 0,
-        custom_song_count: s.songs?.filter((song) => !song.song_id).length || 0,
+      list: list.map(s => ({
+        id: s.id, user_id: s.user_id, user_nickname: s.user.nickname || s.user.username,
+        username: s.user.username, session_id: s.session_id, session_name: s.session.name,
+        status: s.status, review_comment: s.review_comment, song_count: s.songs.length,
+        custom_song_count: s.songs.filter(song => !song.song_id).length,
         created_at: s.created_at, updated_at: s.updated_at,
       })), total, page, page_size,
     };
   }
 
-  @Get('export')
-  @SkipResponseWrap()
-  async export(@CurrentUser() user: ScopeUser, @Query() query: { session_id?: number }) {
-    if (!query.session_id) throw new HttpException('请选择要导出的活动场次', HttpStatus.BAD_REQUEST);
-    await this.assertSessionAccess(Number(query.session_id), user);
-    const { buffer, filename } = await this.exportService.build(Number(query.session_id));
-    return new StreamableFile(buffer, {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      disposition: `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
+  @Get('summary')
+  async statistics(@CurrentUser() actor: ScopeUser, @Query('session_id') event?: string) {
+    const qb = this.scoped(actor);
+    if (event !== undefined) qb.andWhere('s.session_id = :eventId', { eventId: param(event) });
+    const submissions = await qb.getMany();
+    type Count = { artist_name: string; song_name: string; count: number };
+    const catalog = new Map<string, Count>(), manual = new Map<string, Count>();
+    const events = new Map<number, { session_name: string; count: number }>();
+    for (const sub of submissions) {
+      const stats = events.get(sub.session_id) ?? { session_name: sub.session.name, count: 0 };
+      stats.count++;
+      events.set(sub.session_id, stats);
+      for (const song of sub.songs) {
+        const key = trackIdentity(song.artist_name, song.song_name);
+        const target = song.song_id ? catalog : manual;
+        target.set(key, { artist_name: song.artist_name, song_name: song.song_name, count: (target.get(key)?.count || 0) + 1 });
+      }
+    }
+    const rank = (counts: Map<string, Count>) => [...counts.values()].sort((a, b) => b.count - a.count);
+    return {
+      hot_songs: rank(catalog), custom_songs: rank(manual),
+      session_stats: [...events.values()], total_submissions: submissions.length,
+    };
+  }
+
+  @Get('requests/:id')
+  async detail(@CurrentUser() actor: ScopeUser, @Param('id') id: string) {
+    const s = await this.scoped(actor).innerJoin('s.user', 'u').addSelect(['u.id', 'u.nickname', 'u.username'])
+      .andWhere('s.id = :id', { id: param(id) }).getOne();
+    if (!s) throw new NotFoundException('投稿不存在');
+    return {
+      id: s.id, user_id: s.user_id, user_nickname: s.user.nickname || s.user.username,
+      username: s.user.username, session_id: s.session_id, session_name: s.session.name,
+      status: s.status, review_comment: s.review_comment,
+      songs: entryDetails(s.songs), created_at: s.created_at, updated_at: s.updated_at,
+    };
+  }
+
+  private ids(raw: unknown) {
+    return [...new Set(items(raw, '投稿编号', 100, 1).map(id => integer(id, '投稿编号')))];
+  }
+
+  private mutate<T>(ids: number[], actor: ScopeUser, work: (manager: EntityManager) => Promise<T>) {
+    return this.db.transaction(async manager => {
+      const refs = await manager.find(Submission, { select: { id: true, session_id: true }, where: { id: In(ids) } });
+      if (refs.length !== ids.length) throw new NotFoundException('投稿不存在');
+      const events = [...new Set(refs.map(s => s.session_id))].sort((a, b) => a - b);
+      for (const id of events) {
+        const session = await manager.findOne(Session, { where: { id }, lock: { mode: 'pessimistic_write' } });
+        assertSessionOwned(session, actor);
+        if (session.is_cancelled) throw new ConflictException('该场次已取消');
+      }
+      const current = await manager.find(Submission, { where: { id: In(ids) }, lock: { mode: 'pessimistic_write' } });
+      if (current.length !== ids.length || current.some(s => !events.includes(s.session_id))) {
+        throw new ConflictException('投稿已变更，请刷新后重试');
+      }
+      return work(manager);
     });
   }
 
-  @Get('statistics')
-  async statistics(@CurrentUser() user: ScopeUser, @Query() query: { session_id?: number }) {
-    const qb = this.subRepo.createQueryBuilder('s')
-      .leftJoinAndSelect('s.songs', 'songs')
-      .leftJoin('s.session', 'session');
-    if (query.session_id) qb.andWhere('s.session_id = :sessionId', { sessionId: query.session_id });
-    applySessionScope(qb, user, 'session');
-    const list = await qb.getMany();
-
-    type SongCount = { artist_name: string; song_name: string; count: number };
-    const songCount = new Map<string, SongCount>();
-    const customSongCount = new Map<string, SongCount>();
-    const sessionCount: Record<string, number> = {};
-
-    for (const sub of list) {
-      const sessionKey = `场次${sub.session_id}`;
-      sessionCount[sessionKey] = (sessionCount[sessionKey] || 0) + 1;
-      for (const song of sub.songs || []) {
-        const key = JSON.stringify([song.artist_name, song.song_name]);
-        const target = song.song_id ? songCount : customSongCount;
-        const existing = target.get(key);
-        target.set(key, { artist_name: song.artist_name, song_name: song.song_name, count: (existing?.count || 0) + 1 });
-      }
-    }
-
-    const serialize = (counts: Map<string, SongCount>) => Array.from(counts.values()).sort((a, b) => b.count - a.count);
-    return {
-      hot_songs: serialize(songCount),
-      custom_songs: serialize(customSongCount),
-      session_stats: Object.entries(sessionCount).map(([session_name, count]) => ({ session_name, count })),
-      total_submissions: list.length,
-    };
+  @Post('reviews')
+  review(@CurrentUser() actor: ScopeUser, @Body() body: unknown) {
+    const data = fields(body, ['ids', 'status', 'review_comment']);
+    const ids = this.ids(data.ids);
+    const status = option(data.status, Object.values(SubmissionStatus), '审核状态');
+    const review_comment = text(data.review_comment, '审核备注', 512, true) || null;
+    return this.mutate(ids, actor, async manager => {
+      const result = await manager.update(Submission, ids, { status, review_comment });
+      return { affected: result.affected };
+    });
   }
 
-  @Get(':id')
-  async findOne(@CurrentUser() user: ScopeUser, @Param('id') id: string) {
-    const sub = await this.subRepo.findOne({ where: { id: +id }, relations: ['session', 'songs', 'user'] });
-    if (!sub) throw new HttpException('投稿不存在', HttpStatus.NOT_FOUND);
-    assertSessionOwned(sub.session, user);
-    return {
-      id: sub.id, user_id: sub.user_id, user_nickname: sub.user?.nickname || '',
-      username: sub.user?.username || '', user_phone: sub.user?.phone || '',
-      session_id: sub.session_id, session_name: sub.session?.name || '',
-      status: sub.status, review_comment: sub.review_comment,
-      songs: sub.songs?.sort((a, b) => a.sort_order - b.sort_order).map((song) => ({
-        id: song.id, song_id: song.song_id, song_name: song.song_name,
-        artist_name: song.artist_name, alt_title: song.alt_title, full_title: song.full_title,
-        file_extension: song.file_extension, reference_url: song.reference_url,
-        play_part: song.play_part, custom_part_desc: song.custom_part_desc, sort_order: song.sort_order,
-      })) || [], created_at: sub.created_at, updated_at: sub.updated_at,
-    };
+  @Delete('requests')
+  remove(@CurrentUser() actor: ScopeUser, @Body() body: unknown) {
+    const ids = this.ids(fields(body, ['ids']).ids);
+    return this.mutate(ids, actor, async manager => ({ affected: (await manager.delete(Submission, ids)).affected }));
   }
 
-  @Put(':id/status')
-  async updateStatus(@CurrentUser() user: ScopeUser, @Param('id') id: string, @Body() body: { status: string; review_comment?: string }) {
-    const status = this.requireStatus(body.status);
-    const reviewComment = body.review_comment || null;
-    const sub = await this.subRepo.findOne({ where: { id: +id }, relations: ['session'] });
-    if (!sub) throw new HttpException('投稿不存在', HttpStatus.NOT_FOUND);
-    assertSessionOwned(sub.session, user);
-    await this.subRepo.update(+id, { status, review_comment: reviewComment });
-    return { id: +id, status, review_comment: reviewComment };
+  @Patch('requests/:id/entries/:entry')
+  classify(@CurrentUser() actor: ScopeUser, @Param('id') id: string, @Param('entry') entry: string, @Body() body: unknown) {
+    const submission_id = param(id);
+    const category = option(fields(body, ['category']).category, CATEGORIES, '分类');
+    return this.mutate([submission_id], actor, async manager => {
+      const line = await manager.findOne(SubmissionSong, {
+        where: { id: param(entry), submission_id }, lock: { mode: 'pessimistic_write' },
+      });
+      if (!line) throw new NotFoundException('曲目不存在');
+      if (line.song_id) throw new BadRequestException('库内曲目按投稿时的曲库分类');
+      if (category === 'kpop' && !line.artist_name) throw new BadRequestException('KPOP 需要歌手或组合');
+      await manager.update(SubmissionSong, line.id, { category });
+      return { id: line.id, category };
+    });
   }
 
-  @Post('batch')
-  async batchReview(@CurrentUser() user: ScopeUser, @Body() body: { ids: number[]; status: string; review_comment?: string }) {
-    const ids = this.normalizeIds(body.ids);
-    const status = this.requireStatus(body.status);
-    await this.assertSubmissionsAccess(ids, user);
-    const result = await this.subRepo.update(ids, { status, review_comment: body.review_comment || null });
-    return { affected: result.affected ?? 0 };
+  @Get('events/:event/lineup')
+  getLineup(@CurrentUser() actor: ScopeUser, @Param('event') event: string) {
+    return this.lineup.get(param(event), actor);
   }
 
-  @Delete('batch')
-  async batchRemove(@CurrentUser() user: ScopeUser, @Body() body: { ids: number[] }) {
-    const ids = this.normalizeIds(body.ids);
-    await this.assertSubmissionsAccess(ids, user);
-    const result = await this.subRepo.delete(ids);
-    return { affected: result.affected ?? 0 };
+  @Patch('events/:event/lineup/:group')
+  choose(@CurrentUser() actor: ScopeUser, @Param('event') event: string, @Param('group') group: string, @Body() body: unknown) {
+    return this.lineup.confirm(param(event), group, body, actor);
   }
 
-  @Delete(':id')
-  async remove(@CurrentUser() user: ScopeUser, @Param('id') id: string) {
-    const sub = await this.subRepo.findOne({ where: { id: +id }, relations: ['session'] });
-    if (!sub) throw new HttpException('投稿不存在', HttpStatus.NOT_FOUND);
-    assertSessionOwned(sub.session, user);
-    await this.subRepo.delete(+id);
-    return { id: +id };
+  @Get('events/:event/workbook')
+  @SkipResponseWrap()
+  async export(@CurrentUser() actor: ScopeUser, @Param('event') event: string, @Query('kind') kind?: string) {
+    const result = await this.exports.build(param(event), option(kind ?? 'all', EXPORT_KINDS, '导出范围'), actor);
+    return new StreamableFile(result.buffer, {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      disposition: `attachment; filename="${result.filename}"`,
+    });
   }
 }

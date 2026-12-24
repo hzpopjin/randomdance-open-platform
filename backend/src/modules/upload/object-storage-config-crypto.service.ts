@@ -1,31 +1,33 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'crypto';
 
 const VERSION = 'v1';
 const ALGORITHM = 'aes-256-gcm';
-const KEY_CONTEXT = 'chaojifather:object-storage-config:v1';
+const KEY_CONTEXT = 'rd-open:object-storage-config:v1';
 
 @Injectable()
 export class ObjectStorageConfigCryptoService {
-  private readonly key: Buffer;
+  private readonly key?: Buffer;
 
-  constructor(configService: ConfigService) {
-    const masterSecret =
-      configService.get<string>('OBJECT_STORAGE_CONFIG_ENCRYPTION_KEY')?.trim() ||
-      configService.get<string>('JWT_SECRET')?.trim() ||
-      '';
-    if (!masterSecret) {
-      throw new Error(
-        '缺少 OBJECT_STORAGE_CONFIG_ENCRYPTION_KEY 或 JWT_SECRET，无法安全保存对象存储 Secret Access Key',
-      );
+  constructor(config: ConfigService) {
+    const secret = config.get<string>('OBJECT_STORAGE_CONFIG_ENCRYPTION_KEY')?.trim();
+    if (!secret) return; // Local uploads and the catalog need no TOS credentials.
+    if (Buffer.byteLength(secret) < 32 ||
+        [config.get<string>('JWT_SECRET'), config.get<string>('PUSH_CONFIG_ENCRYPTION_KEY')].some(value => value?.trim() === secret)) {
+      throw new Error('对象存储密钥需要使用独立生成的至少 32 字节随机值');
     }
-    this.key = scryptSync(masterSecret, KEY_CONTEXT, 32);
+    this.key = scryptSync(secret, KEY_CONTEXT, 32);
+  }
+
+  private requireKey() {
+    if (!this.key) throw new ServiceUnavailableException('尚未配置对象存储加密密钥');
+    return this.key;
   }
 
   encrypt(plaintext: string): string {
     const iv = randomBytes(12);
-    const cipher = createCipheriv(ALGORITHM, this.key, iv);
+    const cipher = createCipheriv(ALGORITHM, this.requireKey(), iv);
     const ciphertext = Buffer.concat([
       cipher.update(plaintext, 'utf8'),
       cipher.final(),
@@ -44,7 +46,7 @@ export class ObjectStorageConfigCryptoService {
     try {
       const decipher = createDecipheriv(
         ALGORITHM,
-        this.key,
+        this.requireKey(),
         Buffer.from(ivValue, 'base64url'),
       );
       decipher.setAuthTag(Buffer.from(tagValue, 'base64url'));

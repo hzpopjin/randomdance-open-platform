@@ -1,49 +1,56 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { randomUUID } from 'node:crypto';
 import { Repository, In } from 'typeorm';
+import { fields, integer, items, option, param, text } from '../../common/utils/input';
 import { ClientEvent } from './entities/client-event.entity';
+
+const areas = ['catalog', 'request', 'registration', 'lineup', 'media', 'site'] as const;
 
 @Injectable()
 export class ClientEventsService {
-  constructor(@InjectRepository(ClientEvent) private eventRepo: Repository<ClientEvent>) {}
+  constructor(@InjectRepository(ClientEvent) private events: Repository<ClientEvent>) {}
 
-  async create(data: any) {
-    const event = this.eventRepo.create({
-      event_id: data.event_id || data.eventId,
-      event_type: data.event_type || data.eventType,
-      platform: data.platform,
-      device_id: data.device_id || data.deviceId,
-      request_id: data.request_id || data.requestId,
-      uid: data.uid,
-      auth_user_id: data.auth_user_id || data.authUserId,
-      ip: data.ip,
-      user_agent: data.user_agent || data.userAgent,
-      resource_type: data.resource_type || data.resourceType,
-      resource_id: data.resource_id || data.resourceId,
-      context_payload: data.context_payload || data.contextPayload,
-      app_version: data.app_version || data.appVersion,
-      device_model: data.device_model || data.deviceModel,
-      os_version: data.os_version || data.osVersion,
-      occurred_at: data.occurred_at || data.occurredAt ? new Date(data.occurred_at || data.occurredAt) : new Date(),
-    });
-    await this.eventRepo.save(event);
-    return { id: event.id };
+  async create(userId: number, body: unknown) {
+    const data = fields(body, ['area', 'platform', 'result']);
+    const event = await this.events.save(this.events.create({
+      event_id: randomUUID(),
+      auth_user_id: userId,
+      event_type: option(data.area, areas, '功能'),
+      result: option(data.result, ['ok', 'cancel', 'error'] as const, '结果'),
+      platform: option(data.platform ?? 'web', ['web', 'ios', 'android', 'desktop'] as const, '平台'),
+    }));
+    return { eventId: event.event_id };
   }
 
-  async findAll(params: { page?: number; page_size?: number; event_type?: string; keyword?: string }) {
-    const page = Number(params.page || 1);
-    const pageSize = Number(params.page_size || 10);
-    const qb = this.eventRepo.createQueryBuilder('e');
-    if (params.event_type) qb.andWhere('e.event_type = :type', { type: params.event_type });
-    if (params.keyword) {
-      qb.andWhere('(e.event_id LIKE :kw OR e.device_id LIKE :kw OR e.event_type LIKE :kw)', { kw: `%${params.keyword}%` });
-    }
-    const [list, total] = await qb.orderBy('e.received_at', 'DESC')
-      .skip((page - 1) * pageSize).take(pageSize).getManyAndCount();
-    return { list, total, page, page_size: pageSize };
+  async findAll(query: unknown) {
+    const data = fields(query, ['page', 'page_size', 'event_type', 'keyword']);
+    const page = param(data.page ?? '1', '页码', 100000);
+    const page_size = param(data.page_size ?? '10', '每页数量', 100);
+    const qb = this.events.createQueryBuilder('e');
+    if (data.event_type) qb.andWhere('e.event_type = :type', { type: option(data.event_type, areas, '功能') });
+    const keyword = text(data.keyword, '关键词', 64, true);
+    if (keyword) qb.andWhere('(LOCATE(:keyword, e.event_id) > 0 OR LOCATE(:keyword, e.event_type) > 0)', { keyword });
+    const [list, total] = await qb.orderBy('e.received_at', 'DESC').addOrderBy('e.id', 'DESC')
+      .skip((page - 1) * page_size).take(page_size).getManyAndCount();
+    return { list, total, page, page_size };
   }
 
-  async findOne(id: number) { return this.eventRepo.findOne({ where: { id } }); }
-  async remove(id: number) { await this.eventRepo.delete(id); return { id }; }
-  async batchRemove(ids: number[]) { await this.eventRepo.delete({ id: In(ids) }); return { affected: ids.length }; }
+  async findOne(id: number) {
+    const row = await this.events.findOneBy({ id });
+    if (!row) throw new NotFoundException('记录不存在');
+    return row;
+  }
+
+  async remove(id: number) {
+    const result = await this.events.delete(id);
+    if (!result.affected) throw new NotFoundException('记录不存在');
+    return { id };
+  }
+
+  async batchRemove(body: unknown) {
+    const ids = items(fields(body, ['ids']).ids, '编号', 100, 1).map(id => integer(id, '编号'));
+    const result = await this.events.delete({ id: In(ids) });
+    return { affected: result.affected };
+  }
 }

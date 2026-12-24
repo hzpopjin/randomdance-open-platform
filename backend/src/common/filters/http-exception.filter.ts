@@ -35,8 +35,24 @@ export class AllExceptionsFilter implements ExceptionFilter {
       } else {
         message = String(resp);
       }
-    } else if (exception instanceof Error) {
-      message = exception.message;
+    } else if (exception instanceof Error && (exception as any).type === 'entity.parse.failed') {
+      status = code = 400;
+      message = '请求格式不正确';
+    }
+    if ((exception as any)?.type === 'entity.too.large') {
+      status = code = 413;
+      message = '请求内容过大';
+    }
+    if (status >= 500) message = '服务器内部错误';
+
+    // Parser, SQL and middleware errors can contain input bytes. For credential
+    // endpoints never echo arbitrary exception messages, including invalid JSON.
+    let requestPath = (request.originalUrl || request.url || '').split('?')[0];
+    try { requestPath = decodeURIComponent(requestPath); } catch { /* keep literal */ }
+    if (/\/(?:admin\/(?:push-channels|push-deliveries)|push-devices)(?:\/|$)/i.test(requestPath)) {
+      message = status >= 500 ? '推送配置服务暂不可用' :
+        status === 409 ? '配置或模拟请求冲突，请刷新后重试' :
+        status === 401 ? '请重新登录' : status === 403 ? '无权访问推送配置' : '推送配置请求不正确';
     }
 
     if (status === HttpStatus.UNAUTHORIZED) code = 10002;

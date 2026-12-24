@@ -18,13 +18,14 @@ export class RegisterDto {
 }
 
 export class LoginDto {
-  @IsString() username: string;
-  @IsString() password: string;
+  @IsString() @MaxLength(64) username: string;
+  @IsString() @MaxLength(72) password: string;
 }
 
 export class UpdateProfileDto {
   @IsOptional() @IsString() @MaxLength(64) nickname?: string;
   @IsOptional() @IsString() @MaxLength(20) phone?: string;
   @IsOptional() @IsString() @MaxLength(128) email?: string;
-  @IsOptional() @IsString() @MinLength(6) password?: string;
+  @IsOptional() @IsString() @MaxLength(72) currentPassword?: string;
+  @IsOptional() @IsString() @MinLength(6) @MaxLength(64) password?: string;
 }

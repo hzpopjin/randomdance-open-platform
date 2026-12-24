@@ -1,30 +1,28 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { fields, option } from '../../common/utils/input';
 import { ClientConfig } from './entities/client-config.entity';
+
+const KEY = 'public-appearance';
+const THEMES = ['ocean', 'iris', 'forest'] as const;
 
 @Injectable()
 export class ClientConfigService {
   constructor(@InjectRepository(ClientConfig) private configRepo: Repository<ClientConfig>) {}
 
-  async get(key: string) {
-    const config = await this.configRepo.findOne({ where: { config_key: key } });
-    return config?.config_value || {};
+  async appearance() {
+    const config = await this.configRepo.findOneBy({ config_key: KEY });
+    const theme = config?.config_value?.theme;
+    return { theme: THEMES.some(value => value === theme) ? theme : 'ocean' };
   }
 
-  async set(key: string, value: any) {
-    let config = await this.configRepo.findOne({ where: { config_key: key } });
-    if (config) {
-      config.config_value = value;
-    } else {
-      config = this.configRepo.create({ config_key: key, config_value: value });
-    }
-    await this.configRepo.save(config);
-    return { config_key: key, config_value: value };
-  }
-
-  async findAll() {
-    const configs = await this.configRepo.find();
-    return configs.map((c) => ({ config_key: c.config_key, config_value: c.config_value }));
+  async change(body: unknown) {
+    const theme = option(fields(body, ['theme']).theme, THEMES, '站点配色');
+    // MySQL returns no generated id on a no-op update. Do not hydrate an insert result.
+    await this.configRepo.createQueryBuilder().insert().into(ClientConfig)
+      .values({ config_key: KEY, config_value: { theme } })
+      .orUpdate(['config_value'], ['config_key']).updateEntity(false).execute();
+    return { theme };
   }
 }

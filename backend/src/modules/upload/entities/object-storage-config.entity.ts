@@ -35,7 +35,7 @@ export class ObjectStorageConfig {
   @Column({ type: 'varchar', length: 512, default: '' })
   public_base_url: string;
 
-  @Column({ type: 'varchar', length: 255, default: 'chaojifather' })
+  @Column({ type: 'varchar', length: 255, default: 'rd-open' })
   key_prefix: string;
 
   @Column({

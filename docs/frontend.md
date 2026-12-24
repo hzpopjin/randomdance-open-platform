@@ -1,82 +1,29 @@
-# 前端开发文档
+# Web 与文档站
 
-## 技术栈
+## 开发
 
-React 19 + TypeScript + Ant Design 6 + Vite 8 + Zustand + Axios + react-router-dom 7
+在 `admin-web` 目录依次运行 `npm ci`、`npm run dev`。页面使用 React、TypeScript、Ant Design 和 Vite。开发代理仅转发本地 `/open/v2` 和 `/uploads`。发布时使用 `npm run build` 的 `dist` 输出。
 
-## 路由树
+| 位置 | 职责 |
+| --- | --- |
+| `src/config/routes.tsx` | 用户端和管理端路由及角色入口 |
+| `src/stores/authStore.ts`、`src/utils/request.ts` | 登录会话、游客恢复、鉴权请求与过期响应 |
+| `src/pages/playlist` | 维护曲库、表格比对、段落与投稿选歌 |
+| `src/components/catalog` | 筛选、试听、明细桌面表格和移动卡片 |
+| `src/utils/playlist.ts`、`src/utils/importTracks.ts` | 选段、输入校验、表格粘贴与文件配对 |
+| `src/pages/submission` | 管理投稿、审核与场次汇总 |
+| `src/pages/api-docs` | 内置接口索引 |
 
-```
-/login                          登录页
-/register                       注册页
-/                               用户端首页
-/roadshow/create                路演报名（需登录）
-/roadshow/mine                  我的报名（需登录）
-/playlist/browse                歌单投稿（需登录）
-/playlist/mine                  我的投稿（需登录）
-/playlist/detail/:id            投稿详情（需登录）
-/profile                        个人信息（需登录）
-/admin                          管理后台（需管理员）
-  /admin/dashboard              数据大屏
-  /admin/sessions               场次管理
-  /admin/roadshow               路演报名管理
-  /admin/submissions/list       投稿列表
-  /admin/submissions/:id/detail 投稿详情
-  /admin/submissions/statistics  投稿统计
-  /admin/songs/list             歌曲库
-  /admin/songs/pending          待审核歌曲
-  /admin/playlist               随机舞蹈歌单（FastAPI）
-  /admin/users                  用户管理
-  /admin/client-events          客户端事件日志
-  /admin/system-logs            系统日志
-  /admin/client-config          云端控制
-  /admin/profile                个人信息
-```
+`npm test` 运行浏览器逻辑测试。`npm run lint` 运行类型检查，`npm run build` 也会先检查类型。
 
-## 状态管理
+## 手工回归
 
-使用 Zustand 管理认证状态（`authStore`）：
-- `token`：从 localStorage 读取 `admin_token`
-- `user`：当前用户信息
-- `authReady`：鉴权初始化完成标志
-- `login()` / `register()` / `logout()` / `fetchProfile()`
+1. 管理员保存主题，上传模板，分别配对全曲和副歌。更换工作簿后确认已选文件仍在。核对重复、缺少和未匹配文件提示。
+2. 添加自定义段落，维护歌手和关联词别名。以参与者身份分别用别名及分类检索。
+3. 在窄屏混选曲目，填写备注后改选段落。确认歌曲顺序和备注保留，投稿详情清晰可读。
+4. 用第二个参与者提交不同段落。主办收录两单，检查待确认项，再从两个窗口确认。旧窗口应提示刷新。
+5. 下载工作簿。检查每首曲目只有一个待播段落，逐条表仍能查到原始要求。
 
-## API 请求
+## 文档
 
-`utils/request.ts` 封装 Axios：
-- 请求拦截器：自动注入 `Authorization: Bearer <token>`
-- 响应拦截器：统一处理 `code !== 0` 业务错误，401 自动跳转登录页
-
-## 设计系统
-
-- 主色：`#007aff`（蓝色渐变）
-- 辅助色：绿色(通过)、橙色(待审核)、红色(驳回)、紫色(自定义)
-- 字体：系统字体栈
-- 圆角：10px (Ant Design token) / 20-28px (卡片)
-- 阴影：`0 18px 48px rgba(15, 23, 42, 0.08)`
-- 响应式：用户端移动优先，管理端桌面优先
-
-## 页面说明
-
-### 用户端
-
-- **首页**：品牌 Hero + 快捷操作卡片（路演报名、歌单投稿、我的报名、我的投稿）
-- **登录**：左侧品牌区 + 右侧表单，支持跳转注册
-- **注册**：用户名 + 密码 + 昵称，独立账号体系
-- **路演报名**：三步向导（表演信息 -> 成员与联系 -> 补充需求）
-- **歌单投稿**：左侧曲库搜索（FastAPI）+ 右侧已选歌曲列表，支持自定义歌曲
-- **我的报名/投稿**：表格列表 + 分页
-- **个人信息**：修改昵称、手机、邮箱、密码
-
-### 管理端
-
-- **仪表盘**：用户/场次/报名/投稿统计 + 最近活动 + 系统健康
-- **场次管理**：CRUD + 取消/恢复
-- **路演报名管理**：筛选/搜索/排序 + 详情抽屉 + 批量审核/删除 + Excel 导出
-- **歌单投稿管理**：筛选/搜索 + 详情抽屉 + 批量审核/删除 + Excel 导出 + 统计
-- **歌曲库**：CRUD + 启用/禁用
-- **随机舞蹈歌单**：FastAPI 歌曲浏览 + 播放
-- **用户管理**：列表 + 角色切换
-- **系统日志**：API 请求/错误日志 + 筛选 + 详情 + 清空
-- **客户端事件**：事件日志浏览
-- **云端控制**：配置键值管理
+在 `docs-site` 运行 `npm ci` 和 `npm run docs:dev`。`npm run docs:build` 会检查内部链接。默认部署路径为 `/docs/`。只发布 `.vitepress/dist`，不要部署文档源码目录。

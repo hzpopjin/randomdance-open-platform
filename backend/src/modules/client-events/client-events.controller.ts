@@ -1,12 +1,15 @@
-import { Controller, Post, Body } from '@nestjs/common';
+import { Controller, Post, Body, UseGuards } from '@nestjs/common';
+import { AuthGuard } from '@nestjs/passport';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ClientEventsService } from './client-events.service';
 
-@Controller('client-events')
+@UseGuards(AuthGuard('jwt'))
+@Controller('signals')
 export class ClientEventsController {
   constructor(private service: ClientEventsService) {}
 
   @Post()
-  create(@Body() body: any) {
-    return this.service.create(body);
+  create(@CurrentUser('id') user: number, @Body() body: unknown) {
+    return this.service.create(user, body);
   }
 }

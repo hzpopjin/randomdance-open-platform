@@ -35,3 +35,24 @@ Thumbs.db
 *.local
 *.pem
 *.key
+
+# Private service configuration, local notes and rollback copies
+backend/.music-api-handoff/
+
+# Private media, local reports and test artifacts
+backend/private-catalog/
+backend/assets/
+verification/
+docs/MUSIC_API_HANDOFF.md
+docs-site/api/music*.md
+*.tsbuildinfo
+*.xlsx
+*.mp3
+*.flac
+*.mp4
+
+docs/qa/
+docs/DEPLOYMENT_REPORT.md
+docs/push-workflow-qa.md
+backend/test-support/push-db/
+backend/migrations/mysql57/

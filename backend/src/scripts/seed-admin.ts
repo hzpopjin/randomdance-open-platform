@@ -1,43 +1,32 @@
 import 'reflect-metadata';
+import { databaseOptions } from '../database';
 import { DataSource } from 'typeorm';
-import * as bcrypt from 'bcryptjs';
-import { User } from '../modules/users/entities/user.entity';
+import { hash } from 'bcryptjs';
+import { User, UserRole } from '../modules/users/entities/user.entity';
 
 async function seedAdmin() {
-  const dataSource = new DataSource({
-    type: 'mysql',
-    host: process.env.DB_HOST || '127.0.0.1',
-    port: Number(process.env.DB_PORT || 3306),
-    username: process.env.DB_USERNAME,
-    password: process.env.DB_PASSWORD,
-    database: process.env.DB_DATABASE,
-    entities: [User],
-    synchronize: true,
-  });
-
-  await dataSource.initialize();
-  const userRepo = dataSource.getRepository(User);
-
-  const existing = await userRepo.findOne({ where: { username: 'admin' } });
-  if (existing) {
-    console.log('Admin user already exists, skipping seed.');
-    await dataSource.destroy();
-    return;
+  const password = process.env.BOOTSTRAP_PASSWORD;
+  if (!password || password.trim().length < 12 || Buffer.byteLength(password) > 72) {
+    throw new Error('请为本次初始化设置 BOOTSTRAP_PASSWORD，至少 12 个字符，最多 72 字节');
   }
-
-  const hashedPassword = await bcrypt.hash('admin123', 10);
-  const admin = userRepo.create({
-    username: 'admin',
-    password: hashedPassword,
-    nickname: '管理员',
-    role: 1,
-  });
-  await userRepo.save(admin);
-  console.log('Admin user created: username=admin, password=admin123');
-  await dataSource.destroy();
+  const db = await new DataSource(databaseOptions()).initialize();
+  try {
+    const users = db.getRepository(User);
+    if (await users.countBy({ role: UserRole.ADMIN })) {
+      console.log('已有管理员，跳过初始化');
+      return;
+    }
+    await users.insert({
+      username: 'admin', password: await hash(password, 12),
+      role: UserRole.ADMIN, nickname: '管理员', organizer_name: '系统主办方',
+    });
+    console.log('已创建管理员 admin，请移除初始化环境变量');
+  } finally {
+    await db.destroy();
+  }
 }
 
-seedAdmin().catch((err) => {
-  console.error('Seed failed:', err);
-  process.exit(1);
+seedAdmin().catch((error) => {
+  console.error(error.message?.startsWith('请为本次') ? error.message : '初始化失败，请检查数据库、表结构和用户名是否可用');
+  process.exitCode = 1;
 });

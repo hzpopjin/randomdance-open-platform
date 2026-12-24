@@ -25,7 +25,7 @@ export default function RegisterPage() {
   };
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24,
+    <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24,
       background: 'linear-gradient(135deg, #eef7ff 0%, #ffffff 48%, #f5f7fb 100%)' }}>
       <Card className="rd-glass-card" style={{ width: 'min(460px, 100%)', borderRadius: 24 }} styles={{ body: { padding: 40 } }}>
         <div style={{ textAlign: 'center', marginBottom: 28 }}>

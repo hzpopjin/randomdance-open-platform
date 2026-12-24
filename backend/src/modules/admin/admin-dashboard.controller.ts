@@ -4,14 +4,11 @@ import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { UserRole } from '../users/entities/user.entity';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, MoreThanOrEqual } from 'typeorm';
 import { User } from '../users/entities/user.entity';
 import { Session } from '../sessions/entities/session.entity';
 import { RoadshowRegistration } from '../roadshow/entities/roadshow-registration.entity';
 import { Submission } from '../submissions/entities/submission.entity';
-import { Song } from '../songs/entities/song.entity';
-import { SystemLog } from '../system-logs/entities/system-log.entity';
-import { ClientEvent } from '../client-events/entities/client-event.entity';
 import dayjs from 'dayjs';
 
 @UseGuards(AuthGuard('jwt'), RolesGuard)
@@ -23,18 +20,14 @@ export class AdminDashboardController {
     @InjectRepository(Session) private sessionRepo: Repository<Session>,
     @InjectRepository(RoadshowRegistration) private regRepo: Repository<RoadshowRegistration>,
     @InjectRepository(Submission) private subRepo: Repository<Submission>,
-    @InjectRepository(Song) private songRepo: Repository<Song>,
-    @InjectRepository(SystemLog) private logRepo: Repository<SystemLog>,
-    @InjectRepository(ClientEvent) private eventRepo: Repository<ClientEvent>,
   ) {}
 
   @Get()
   async getStats() {
     const now = dayjs();
     const sevenDaysAgo = now.subtract(7, 'day').toDate();
-    const twentyFourHoursAgo = now.subtract(24, 'hour').toDate();
 
-    const [totalUsers, usersLast7Days, totalRegistrations, totalSubmissions, activeSessions, pendingRegs, pendingSubs, pendingSongs, requestCount, errorCount, clientEvents24h] = await Promise.all([
+    const [totalUsers, usersLast7Days, totalRegistrations, totalSubmissions, activeSessions, pendingRegs, pendingSubs] = await Promise.all([
       this.userRepo.count(),
       this.userRepo.createQueryBuilder('u').where('u.created_at >= :date', { date: sevenDaysAgo }).getCount(),
       this.regRepo.count(),
@@ -42,10 +35,6 @@ export class AdminDashboardController {
       this.sessionRepo.count({ where: { is_cancelled: false } }),
       this.regRepo.count({ where: { status: 0 } }),
       this.subRepo.count({ where: { status: 'pending' as any } }),
-      this.songRepo.count({ where: { status: 0 } }),
-      this.logRepo.createQueryBuilder('l').where('l.created_at >= :date', { date: twentyFourHoursAgo }).andWhere('l.type = :type', { type: 'api_request' }).getCount(),
-      this.logRepo.createQueryBuilder('l').where('l.created_at >= :date', { date: twentyFourHoursAgo }).andWhere('l.level IN (:...levels)', { levels: ['error', 'warn'] }).getCount(),
-      this.eventRepo.createQueryBuilder('e').where('e.received_at >= :date', { date: twentyFourHoursAgo }).getCount(),
     ]);
 
     const trendStart = now.subtract(13, 'day').format('YYYY-MM-DD');
@@ -89,25 +78,20 @@ export class AdminDashboardController {
     ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()).slice(0, 6);
 
     const upcomingSessions = await this.sessionRepo.find({
-      where: { is_cancelled: false }, order: { event_date: 'DESC' }, take: 5,
+      select: { id: true, name: true, event_date: true, location: true }, where: { is_cancelled: false, event_date: MoreThanOrEqual(now.format('YYYY-MM-DD HH:mm:ss')) }, order: { event_date: 'ASC' }, take: 5,
     });
 
     return {
       summary: {
         total_users: totalUsers, users_last_7_days: usersLast7Days,
-        total_registrations: totalRegistrations, registrations_last_7_days: trend.reduce((s, t) => s + t.registrations, 0),
-        total_submissions: totalSubmissions, submissions_last_7_days: trend.reduce((s, t) => s + t.submissions, 0),
+        total_registrations: totalRegistrations, registrations_last_7_days: trend.slice(-7).reduce((s, t) => s + t.registrations, 0),
+        total_submissions: totalSubmissions, submissions_last_7_days: trend.slice(-7).reduce((s, t) => s + t.submissions, 0),
         active_sessions: activeSessions,
       },
-      pending: { registrations: pendingRegs, submissions: pendingSubs, songs: pendingSongs },
+      pending: { registrations: pendingRegs, submissions: pendingSubs },
       trend,
       upcoming_sessions: upcomingSessions,
       recent_activity: recentActivity,
-      system_health: {
-        requests_24h: requestCount, errors_24h: errorCount,
-        client_events_24h: clientEvents24h,
-        error_rate: requestCount > 0 ? Number(((errorCount / requestCount) * 100).toFixed(2)) : 0,
-      },
       generated_at: new Date().toISOString(),
     };
   }

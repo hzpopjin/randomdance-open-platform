@@ -1,179 +1,45 @@
-# 后端开发文档
+# 服务端开发与验证
 
-## 技术栈
+在 `backend` 目录使用 Node.js 24 和 npm 11。`npm ci` 安装锁定依赖，`npm run start:dev` 开启本地开发。首次运行先完成[空库初始化](../docs-site/guide/getting-started.md)。
 
-NestJS 11 + TypeORM + MySQL + JWT (passport-jwt) + bcryptjs
+## 模块边界
 
-## API 端点清单
+- `src/main.ts` 创建 Nest 应用和同源前缀。`src/database.ts` 列出实体。只有 `src/scripts/init-db.ts` 允许为独立空库创建表。
+- `auth` 签发本实例的 JWT。每次登录分配独立的数据库会话，退出后删除对应会话。鉴权读取用户最新角色和状态。
+- `songs` 管理曲库、共享别名、工作簿和本地媒体。曲目和共享别名分别维护版本。管理操作在锁定记录后核对版本。
+- `submissions` 校验投稿，保存选段快照和表单指纹。`admin/lineup.ts` 负责分组与最终段落选择。管理页和导出共用同一计算过程。
+- `roadshow` 管理报名、素材、位次及编排。`upload` 处理路演上传，与曲库文件目录独立。
+- `notification-drafts`、`push-channels`、`push-workflow`、`push-adapters` 分别负责文字预览、配置、设备和审批、发送适配。测试采用本地模拟。
+- `system-logs` 只记录排查元信息。`client-events` 接受受限的已登录事件。
 
-> 基础路径：`/api/v1`
+## 自动化测试
 
-### 认证模块
+```bash
+npm ci
+npm test
+```
 
-| 方法 | 路径 | 说明 | 认证 |
-|------|------|------|------|
-| POST | `/auth/register` | 注册新用户 | 无 |
-| POST | `/auth/login` | 用户名密码登录 | 无 |
-| GET | `/auth/profile` | 获取当前用户信息 | 需要 |
-| PATCH | `/auth/profile` | 更新个人信息 | 需要 |
-| POST | `/admin/login` | 管理员登录（同 /auth/login） | 无 |
-| GET | `/admin/profile` | 获取管理员信息 | 管理员 |
-| PATCH | `/admin/profile` | 更新管理员信息 | 管理员 |
+测试会编译 TypeScript。部分 HTTP 测试需要允许进程临时监听本机回环端口，不依赖厂商服务。
 
-### 场次模块
+## 隔离集成测试
 
-| 方法 | 路径 | 说明 | 认证 |
-|------|------|------|------|
-| GET | `/sessions` | 公开场次列表 | 无 |
-| GET | `/sessions/:id` | 场次详情 | 无 |
-| GET | `/admin/sessions` | 场次管理列表 | 管理员 |
-| POST | `/admin/sessions` | 创建场次 | 管理员 |
-| PUT | `/admin/sessions/:id` | 更新场次 | 管理员 |
-| PUT | `/admin/sessions/:id/cancel` | 取消场次 | 管理员 |
-| PUT | `/admin/sessions/:id/restore` | 恢复场次 | 管理员 |
-| DELETE | `/admin/sessions/:id` | 删除场次（无关联数据时） | 管理员 |
+在**独立测试副本**中准备一套仅供测试的本地 MySQL 空库和随机凭据。不要引用运行中的站点配置。`test-support/lineup.test.cjs` 会写入虚构账号、场次、曲目与投稿，测试数据留在该库中。曲库文件使用临时目录与格式标记。
 
-### 路演报名模块
+1. 在该副本的 `backend/.env` 配置测试库连接、独立 `JWT_SECRET` 和 `PUSH_LIVE_ENABLED=false`。如果使用环境文件，请设置当前进程导入配置。不要使用任何真实通道。
+2. 在 `backend` 运行以下命令。`rd_open_test` 必须是预先建立的独立空库。
 
-| 方法 | 路径 | 说明 | 认证 |
-|------|------|------|------|
-| POST | `/roadshow/registrations` | 提交报名 | 需要 |
-| GET | `/roadshow/registrations/mine` | 我的报名列表 | 需要 |
-| GET | `/roadshow/registrations/:id` | 报名详情 | 需要 |
-| GET | `/admin/roadshow/registrations` | 报名管理列表 | 管理员 |
-| GET | `/admin/roadshow/registrations/:id` | 报名管理详情 | 管理员 |
-| PUT | `/admin/roadshow/registrations/:id/status` | 审核报名 | 管理员 |
-| POST | `/admin/roadshow/registrations/batch` | 批量审核 | 管理员 |
-| DELETE | `/admin/roadshow/registrations/:id` | 删除报名 | 管理员 |
-| DELETE | `/admin/roadshow/registrations/batch` | 批量删除 | 管理员 |
-| GET | `/admin/roadshow/registrations/export` | 导出 Excel | 管理员 |
+```bash
+export NODE_ENV=test DB_HOST=127.0.0.1 DB_DATABASE=rd_open_test
+export BOOTSTRAP_PASSWORD="$(openssl rand -hex 20)"
+npm run build
+npm run db:init
+npm run seed:admin
+npm run test:integration
+unset BOOTSTRAP_PASSWORD
+```
 
-### 歌单投稿模块
+测试将启动临时 API 实例，验证账号隔离、跨主办授权、真实 MySQL 事务、审批竞争、工作簿读写、文件区间访问和运行时路由目录。路由断言读取同一仓库的 `admin-web/src/pages/api-docs/index.tsx`。后续复测需要相同的测试管理员密码，或重新准备空库。
 
-| 方法 | 路径 | 说明 | 认证 |
-|------|------|------|------|
-| POST | `/submissions` | 提交投稿 | 需要 |
-| GET | `/submissions/mine` | 我的投稿列表 | 需要 |
-| GET | `/submissions/:id` | 投稿详情 | 需要 |
-| GET | `/admin/submissions` | 投稿管理列表 | 管理员 |
-| GET | `/admin/submissions/:id` | 投稿管理详情 | 管理员 |
-| PUT | `/admin/submissions/:id/status` | 审核投稿 | 管理员 |
-| POST | `/admin/submissions/batch` | 批量审核 | 管理员 |
-| DELETE | `/admin/submissions/:id` | 删除投稿 | 管理员 |
-| DELETE | `/admin/submissions/batch` | 批量删除 | 管理员 |
-| GET | `/admin/submissions/export` | 导出 Excel | 管理员 |
-| GET | `/admin/submissions/statistics` | 投稿统计 | 管理员 |
+## 变更检查
 
-### 歌曲模块
-
-| 方法 | 路径 | 说明 | 认证 |
-|------|------|------|------|
-| GET | `/admin/songs` | 歌曲库列表 | 管理员 |
-| GET | `/admin/songs/pending` | 待审核歌曲 | 管理员 |
-| POST | `/admin/songs` | 添加歌曲 | 管理员 |
-| PUT | `/admin/songs/:id` | 更新歌曲 | 管理员 |
-| PUT | `/admin/songs/:id/status` | 更新歌曲状态 | 管理员 |
-| DELETE | `/admin/songs/:id` | 删除歌曲 | 管理员 |
-
-### 其他模块
-
-| 方法 | 路径 | 说明 | 认证 |
-|------|------|------|------|
-| GET | `/admin/dashboard` | 仪表盘统计 | 管理员 |
-| GET | `/admin/users` | 用户列表 | 管理员 |
-| PUT | `/admin/users/:id/role` | 修改用户角色 | 管理员 |
-| POST | `/upload` | 文件上传 | 需要 |
-| POST | `/client-events` | 客户端事件上报 | 无 |
-| GET | `/admin/client-events` | 事件日志列表 | 管理员 |
-| GET | `/admin/system-logs` | 系统日志列表 | 管理员 |
-| GET | `/client-config/:key` | 获取云端配置 | 无 |
-| GET | `/admin/client-config` | 配置列表 | 管理员 |
-| PUT | `/admin/client-config` | 设置配置 | 管理员 |
-
-## 数据库表结构
-
-### users
-| 字段 | 类型 | 说明 |
-|------|------|------|
-| id | INT PK AUTO_INCREMENT | 用户 ID (UID) |
-| username | VARCHAR(64) UNIQUE | 用户名 |
-| password | VARCHAR(128) | bcrypt 哈希密码 |
-| nickname | VARCHAR(64) | 昵称 |
-| phone | VARCHAR(20) | 手机号 |
-| email | VARCHAR(128) | 邮箱 |
-| avatar_url | VARCHAR(512) | 头像 |
-| role | TINYINT | 0=普通用户, 1=管理员 |
-| created_at | DATETIME | 创建时间 |
-| updated_at | DATETIME | 更新时间 |
-
-### sessions
-| 字段 | 类型 | 说明 |
-|------|------|------|
-| id | INT PK | 场次 ID |
-| name | VARCHAR(128) | 场次名称 |
-| event_date | DATETIME | 活动日期 |
-| location | VARCHAR(256) | 地点 |
-| registration_start | DATETIME NULL | 报名开始 |
-| registration_end | DATETIME NULL | 报名结束 |
-| venue_info | TEXT NULL | 场地信息 |
-| is_cancelled | BOOLEAN | 是否取消 |
-| cancelled_at | DATETIME NULL | 取消时间 |
-
-### roadshow_registrations
-| 字段 | 类型 | 说明 |
-|------|------|------|
-| id | INT PK | 报名 ID |
-| user_id | INT FK | 用户 ID |
-| session_id | INT FK | 场次 ID |
-| song_name | VARCHAR(256) | 表演歌曲 |
-| artist_name | VARCHAR(128) | 歌手 |
-| group_name | VARCHAR(128) | 组合名 |
-| song_format | TINYINT | 0=原版, 1=自己剪辑 |
-| edited_file_url | VARCHAR(512) | 剪辑链接 |
-| contact_phone | VARCHAR(20) | 联系方式 |
-| has_other_performance | TINYINT | 是否有其他表演 |
-| other_performance_detail | VARCHAR(512) | 其他表演说明 |
-| additional_requirements | TEXT | 更多需求 |
-| status | TINYINT | 0=待审核, 1=已通过, 2=已驳回 |
-| review_comment | VARCHAR(512) | 审核备注 |
-| device_info | TEXT | 设备信息 JSON |
-| form_fingerprint | VARCHAR(64) | 表单指纹（防重复提交） |
-
-### submissions
-| 字段 | 类型 | 说明 |
-|------|------|------|
-| id | INT PK | 投稿 ID |
-| user_id | INT FK | 用户 ID |
-| session_id | INT FK | 场次 ID |
-| status | VARCHAR(20) | pending/approved/rejected |
-| review_comment | VARCHAR(512) | 审核备注 |
-| device_info | TEXT | 设备信息 JSON |
-| form_fingerprint | VARCHAR(64) | 表单指纹 |
-
-### submission_songs
-| 字段 | 类型 | 说明 |
-|------|------|------|
-| id | INT PK | 关联 ID |
-| submission_id | INT FK | 投稿 ID |
-| song_id | INT NULL | 曲库歌曲 ID (NULL=自定义) |
-| song_name | VARCHAR(256) | 歌曲名 |
-| artist_name | VARCHAR(128) | 歌手 |
-| alt_title | VARCHAR(256) | 次要歌名 |
-| full_title | VARCHAR(512) | 歌曲全称 |
-| reference_url | VARCHAR(1024) | 参考链接 |
-| play_part | TINYINT | 0=全曲, 1=副歌, 2=自定义 |
-| custom_part_desc | VARCHAR(256) | 自定义段落描述 |
-| sort_order | INT | 排序 |
-
-## 鉴权机制
-
-- 注册：`POST /auth/register` → 创建用户 + 返回 JWT
-- 登录：`POST /auth/login` → 验证密码 + 返回 JWT
-- JWT payload: `{ sub: userId, role: 0|1, identityVersion: 1 }`
-- 请求头：`Authorization: Bearer <token>`
-- 管理员守卫：`@UseGuards(AuthGuard('jwt'), RolesGuard)` + `@Roles(UserRole.ADMIN)`
-
-## 表单防重复
-
-路演报名和歌单投稿使用 SHA-256 表单指纹 + (user_id, session_id) 唯一约束防止重复提交。
-相同内容的重复提交返回已存在的记录 ID，不创建新记录。
+变更接口后同步更新管理端接口目录、Web 服务层和 `docs-site/api`。新增权限边界应覆盖允许访问、未登录、越权和并发修改四种情况。提交前核查暂存文件，不提交环境文件、运行日志、测试数据库或媒体。

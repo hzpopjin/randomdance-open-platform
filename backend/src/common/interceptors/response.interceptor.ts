@@ -24,7 +24,7 @@ export class ResponseInterceptor<T> implements NestInterceptor<T, ApiResponse<T>
     if (skipWrap) {
       return next.handle().pipe(
         map((data) => {
-          this.logSuccess(req, res, data, startedAt, undefined, undefined);
+          this.logSuccess(req, res, undefined, startedAt, undefined, undefined);
           return data;
         }),
       );
@@ -49,7 +49,7 @@ export class ResponseInterceptor<T> implements NestInterceptor<T, ApiResponse<T>
   ) {
     if (!this.systemLogService) return;
     const path = req.originalUrl || req.url || '';
-    if (path.startsWith('/api/v1/admin/system-logs')) return;
+    if (path.startsWith('/open/v2/admin/system-logs')) return;
     void this.systemLogService.createFromRequest(req, {
       level: 'info',
       type: 'api_request',

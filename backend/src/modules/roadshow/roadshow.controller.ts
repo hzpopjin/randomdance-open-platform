@@ -6,7 +6,7 @@ import { Request } from 'express';
 import { VIDEO_MAX_BYTES } from '../../common/constants/upload';
 import { RoadshowService } from './roadshow.service';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
-import { IsString, IsInt, IsArray, IsOptional, MinLength, ValidateNested, Min, Max } from 'class-validator';
+import { IsString, IsInt, IsArray, IsOptional, MinLength, ValidateNested, Min, Max, ArrayMinSize, Matches, MaxLength } from 'class-validator';
 import { Type } from 'class-transformer';
 import { PaginationDto } from '../../common/dto/pagination.dto';
 import { DeviceInfoDto } from '../../common/dto/device-info.dto';
@@ -18,12 +18,12 @@ import { RoadshowMediaService, RoadshowMediaType } from './roadshow-media.servic
 import { UserRole } from '../users/entities/user.entity';
 
 class MemberDto {
-  @IsString() member_name: string;
+  @IsString() @Matches(/\S/, { message: '成员名不能为空' }) @MaxLength(64) member_name: string;
   @IsString() @IsOptional() position: string;
   @IsInt() sort_order: number;
 }
 
-class CreateRegistrationDto {
+export class CreateRegistrationDto {
   @IsInt() session_id: number;
   @IsString() @MinLength(1) song_name: string;
   @IsString() @MinLength(1) artist_name: string;
@@ -34,7 +34,7 @@ class CreateRegistrationDto {
   @IsInt() @Min(0) @Max(1) has_other_performance: number;
   @IsString() @IsOptional() other_performance_detail?: string;
   @IsString() @IsOptional() additional_requirements?: string;
-  @IsArray() @ValidateNested({ each: true }) @Type(() => MemberDto) members: MemberDto[];
+  @IsArray() @ArrayMinSize(1, { message: '至少需要一位成员' }) @ValidateNested({ each: true }) @Type(() => MemberDto) members: MemberDto[];
   @IsOptional() @ValidateNested() @Type(() => DeviceInfoDto) device_info?: DeviceInfoDto;
 }
 

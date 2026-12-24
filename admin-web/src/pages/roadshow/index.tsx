@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Card, Table, Button, Tag, Space, Select, Input, message, Drawer, Descriptions, Popconfirm, Modal, Form } from 'antd';
 import { ExportOutlined, DeleteOutlined, EyeOutlined } from '@ant-design/icons';
 import { getRegistrations, getRegistrationDetail, reviewRegistration, batchReviewRegistrations, deleteRegistration, batchDeleteRegistrations, exportRegistrations } from '../../services/roadshow';
-import { getSessions } from '../../services/sessions';
+import { getSessionOptions } from '../../services/sessions';
 import { REGISTRATION_STATUS_MAP, SONG_FORMAT_MAP } from '../../config/constants';
 import ExportButton from '../../components/common/ExportButton';
 import dayjs from 'dayjs';
@@ -31,7 +31,7 @@ export default function RoadshowListPage() {
 
   useEffect(() => {
     fetchData();
-    getSessions({ page: 1, page_size: 100 }).then((res) => setSessions(res.data.list)).catch(() => {});
+    getSessionOptions().then((res) => setSessions(res.data.list)).catch(() => {});
   }, []);
 
   const handleView = async (id: number) => {

@@ -79,10 +79,8 @@ export class ObjectStorageService {
         contentType: file.mimetype,
       });
       return this.configService.buildPublicUrl(config, key);
-    } catch (error) {
-      throw new ServiceUnavailableException(
-        `对象存储上传失败：${error instanceof Error ? error.message : '未知错误'}`,
-      );
+    } catch {
+      throw new ServiceUnavailableException('对象存储上传失败');
     }
   }
 

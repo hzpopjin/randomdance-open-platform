@@ -243,3 +243,14 @@ h4,
   background: var(--vp-c-brand-soft);
   color: var(--vp-c-brand-1);
 }
+
+/* 文档内页页脚为桌面侧栏留出空间。 */
+.Layout .VPFooter.has-sidebar {
+  display: block;
+}
+
+@media (min-width: 960px) {
+  .VPFooter.has-sidebar {
+    margin-left: var(--vp-sidebar-width);
+  }
+}

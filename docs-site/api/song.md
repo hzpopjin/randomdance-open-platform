@@ -1,122 +1,83 @@
-# 歌曲库
+# 曲库与试听
 
-歌曲库（Song）为投稿提供曲库来源，全部为管理端接口，前缀 `admin/songs`，鉴权 <span class="acl acl-admin">管理员</span>。
+本实例管理曲目和文件。服务端生成曲目编号与自定义段落标识。客户端不能指定存储路径或任意外部音频 URL。
 
-## 接口列表
+## 检索
 
-| 方法 | 路径 | 说明 | 查询 / 请求体 |
-|------|------|------|------|
-| <span class="m m-get">GET</span> | `/admin/songs` | 歌曲库列表 | `page, page_size, keyword, status` |
-| <span class="m m-get">GET</span> | `/admin/songs/pending` | 待审核歌曲 | `page, page_size` |
-| <span class="m m-post">POST</span> | `/admin/songs` | 添加歌曲 | `{ song_name, artist_name, alt_title?, remark? }` |
-| <span class="m m-put">PUT</span> | `/admin/songs/:id` | 更新歌曲 | `Partial<Song>` |
-| <span class="m m-put">PUT</span> | `/admin/songs/:id/status` | 更新歌曲状态 | `{ status: number }` → `{ id, status }` |
-| <span class="m m-delete">DELETE</span> | `/admin/songs/:id` | 删除歌曲 | → `{ id }` |
+登录后请求 `GET /catalog/tracks`，取得 `{ list, total, page, page_size }`。`GET /catalog/artists` 返回可选歌手名称数组。
 
-## 歌曲库列表
+| 参数 | 用法 |
+| --- | --- |
+| `q` | 一个搜索框查询歌名、歌手、关联词、歌曲别名与两种共享别名。最多 160 字符 |
+| `artist` | 按完整歌手名称筛选 |
+| `style` | `kpop`、`home`（宅舞）、`other`、`unclassified`（未分类） |
+| `order` | `recent`（默认，按编号倒序）、`artist`、`title`、`style` |
+| `page`、`page_size` | 默认 1、20。先过滤再分页，每页最多 100 首 |
 
-<span class="m m-get">GET</span> `/admin/songs` · <span class="acl acl-admin">管理员</span>
+例如 `GET /catalog/tracks?q=新星&style=home&order=title` 可以得到如下曲目。
 
-**查询参数**
-
-| 参数 | 类型 | 必填 | 说明 |
-|------|------|------|------|
-| `page` | number | 否 | 页码，默认 `1` |
-| `page_size` | number | 否 | 每页条数，默认 `10` |
-| `keyword` | string | 否 | 按 `song_name` / `artist_name` / `alt_title` 模糊搜索 |
-| `status` | number | 否 | 按状态筛选（如 `0` 待审核） |
-
-```bash
-curl "http://localhost:3002/api/v1/admin/songs?page=1&page_size=10&keyword=Dynamite" \
-  -H "Authorization: Bearer <admin_token>"
+```json
+{
+  "id": 18,
+  "title": "出发前",
+  "artist": "新星组合",
+  "topic": "夏夜系列",
+  "styles": ["home", "other"],
+  "version": 3,
+  "clips": [
+    { "key": "full", "name": "全曲", "caption": "", "preview": false },
+    { "key": "hook", "name": "副歌", "caption": "", "preview": true }
+  ]
+}
 ```
 
-**响应体**（`data`）：`{ list: Song[], total, page, page_size }`，按 `created_at` 倒序。
+搜索会忽略大小写、空白和部分标点。防重复使用更严格的歌手和歌名组合，保留标点差异。多分类可命中任一标签，投稿只按第一项归类。空数组表示未分类。
 
-## 待审核歌曲
+## 管理曲目
 
-<span class="m m-get">GET</span> `/admin/songs/pending` · <span class="acl acl-admin">管理员</span>
+下列 `/studio` 操作仅允许管理员。`GET /studio/tracks` 支持上述条件及 `view=active|archive`，额外返回 `archived`、`aliases`、`artistGroup`、`topicGroup` 和段落的 `retired` 状态。
 
-固定返回 `status = 0`（待审核）的歌曲，按 `created_at` 倒序。
+用 `POST /studio/tracks` 添加曲目。
 
-**查询参数**：`page`（默认 `1`）、`page_size`（默认 `10`）
-
-```bash
-curl "http://localhost:3002/api/v1/admin/songs/pending?page=1&page_size=10" \
-  -H "Authorization: Bearer <admin_token>"
+```json
+{
+  "title": "出发前",
+  "artist": "新星组合",
+  "topic": "夏夜系列",
+  "styles": ["home", "other"],
+  "aliases": ["出发"],
+  "extras": [{ "name": "间奏", "caption": "第二段动作开始处" }]
+}
 ```
 
-**响应体**（`data`）：`{ list: Song[], total, page, page_size }`
+- `title`、`artist` 必填，分别最多 256、128 字符。`topic` 最多 160 字符。每组别名最多 20 条，每条最多 80 字符，单条不含逗号。
+- `full`、`hook` 由服务端保留。最多添加 24 个自定义段落，名称最多 64 字符，说明最多 256 字符。创建后得到 `{ id, version }`，重新查询即可取得自定义段落的 `key`。
+- `PUT /studio/tracks/:id` 提交完整资料和当前 `version`。`extras` 包含已有的全部自定义段落，保留各自 `key`，用 `retired: true` 归档，用 `false` 恢复。新段落省略 `key`。不能借省略旧段落删除历史。
+- `PATCH /studio/tracks/:id/visibility` 接收 `{ "version": 3, "archived": true }`。下架后停止检索、试听和新投稿。历史投稿保留。恢复时传 `false` 和最新版本。
 
-## 添加歌曲
+## 共享别名
 
-<span class="m m-post">POST</span> `/admin/songs` · <span class="acl acl-admin">管理员</span>
+`PUT /studio/tracks/:id/terms` 修改当前歌手或当前关联词的整组别名。同组其他曲目会立即使用新词。不同范围独立维护。
 
-```bash
-curl -X POST http://localhost:3002/api/v1/admin/songs \
-  -H "Authorization: Bearer <admin_token>" \
-  -H "Content-Type: application/json" \
-  -d '{ "song_name": "Dynamite", "artist_name": "BTS", "alt_title": "炸药", "remark": "热门" }'
+```json
+{ "scope": "artist", "trackVersion": 3, "version": 0, "aliases": ["星团", "Nova"] }
 ```
 
-**响应体**：`Song` 对象。
+`scope` 为 `artist` 或 `topic`。`trackVersion` 从曲目读取。`version` 从对应的 `artistGroup` 或 `topicGroup` 读取，尚未写入时为 0。没有关联词的曲目须先填写 `topic`。提交空数组清除该组。冲突时重新读取并检查他人的编辑。
 
-## 更新歌曲
+## 导入与下载
 
-<span class="m m-put">PUT</span> `/admin/songs/:id` · <span class="acl acl-admin">管理员</span>
+1. `GET /studio/tracks/sheet?kind=blank` 下载 XLSX 模板。`kind=active` 导出可选曲目的基础资料，不含共享别名、自定义段落、文件和存储地址。
+2. 首表依次为歌名、歌手、分类、关联词、歌曲别名、全曲文件名、副歌文件名。分类可写 KPOP、宅舞、其他，多个值用逗号分隔。文件名选填，仅填含扩展名的名称。网页也可粘贴这些列的制表符分隔文本。
+3. `POST /studio/tracks/sheet` 用 multipart 字段 `file` 上传工作簿。最多 1 MB、200 行数据。保留模板表头，使用文本或数字，移除公式、外链、合并单元格和嵌入内容。返回 `{ rows: [{ track, full, hook }] }`，尚未入库。
+4. 提取每行 `track`，用 `POST /studio/tracks/import` 提交 `{ rows: [...] }`。每行仅含 `title`、`artist`、`styles`、`topic`、`aliases`。返回 `{ preview, stamp }`，检查每一行的 `duplicate`。
+5. 再向同一路径提交相同顺序、内容的 `rows` 和 `confirm: stamp`。已有曲目、归档曲目或批内重复都会阻止整批写入。成功后 `{ added, tracks: [{ id, version }] }` 按输入顺序返回。
+6. 音频独立上传。网页分别匹配全曲和副歌文件，同一栏不允许重名或重复引用。上传失败时已添加的曲目仍在，请从曲库中补传对应文件。
 
-**路径参数**：`id` — 歌曲 ID
+## 上传与试听
 
-**请求体**：`Partial<Song>`，仅传需更新字段（如 `song_name` / `artist_name` / `alt_title` / `remark` / `status`）。
+`PUT /studio/tracks/:id/audio/:key` 接收 multipart 字段 `file` 和 `version`。仅支持 MP3 或 FLAC，单个文件最多 30 MB。替换成功后使用响应里的新版本继续编辑。管理员应事先核实素材的使用和分发授权。
 
-```bash
-curl -X PUT http://localhost:3002/api/v1/admin/songs/8 \
-  -H "Authorization: Bearer <admin_token>" \
-  -H "Content-Type: application/json" \
-  -d '{ "alt_title": "炸药（Deluxe）", "remark": "已校对" }'
-```
+当 `preview` 为 `true` 时，登录用户可请求 `GET /catalog/tracks/:id/audio/:key`。响应为文件流，支持单个 `Range: bytes=0-1023`、开放末尾或后缀区间。正常整文件为 `200`，部分内容为 `206`。客户端随请求发送授权头，播放完及时回收 Blob URL。
 
-**响应体**：更新后的 `Song` 对象。歌曲不存在时返回 `404` `歌曲不存在`。
-
-## 更新歌曲状态
-
-<span class="m m-put">PUT</span> `/admin/songs/:id/status` · <span class="acl acl-admin">管理员</span>
-
-```bash
-curl -X PUT http://localhost:3002/api/v1/admin/songs/8/status \
-  -H "Authorization: Bearer <admin_token>" \
-  -H "Content-Type: application/json" \
-  -d '{ "status": 1 }'
-```
-
-## 删除歌曲
-
-<span class="m m-delete">DELETE</span> `/admin/songs/:id` · <span class="acl acl-admin">管理员</span>
-
-**路径参数**：`id` — 歌曲 ID
-
-```bash
-curl -X DELETE http://localhost:3002/api/v1/admin/songs/8 \
-  -H "Authorization: Bearer <admin_token>"
-```
-
-**响应体**：`{ "id": 8 }`。歌曲不存在时返回 `404` `歌曲不存在`。
-
-## 数据结构
-
-### Song 对象
-
-| 字段 | 类型 | 说明 |
-|------|------|------|
-| `id` | number | 歌曲 ID |
-| `song_name` | string | 歌曲名，≤ 256 |
-| `artist_name` | string | 歌手，≤ 128 |
-| `alt_title` | string \| null | 次要歌名，≤ 256 |
-| `remark` | text \| null | 备注 |
-| `status` | number | 状态（tinyint，默认 `0`；`0` 待审核 / 其他为已通过等，以业务约定为准） |
-| `user_id` | number \| null | 提交用户 ID（用户新增自定义歌曲时记录） |
-
-## 相关接口
-
-- 用户投稿时引用曲库歌曲：[歌单投稿](/api/submission)
-- 外部音源检索与播放：见 [API 约定 · 音源服务](/api/overview#音源服务-fastapi-代理)
+授予试听权限意味着该账号可以读取该段落文件。需要限制试听长度时请仅上传可分发的片段。

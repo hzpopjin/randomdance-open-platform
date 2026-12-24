@@ -39,7 +39,7 @@ import {
 } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
-import { getSessions, updateSession } from '../../../services/sessions';
+import { getSessionOptions, updateSession } from '../../../services/sessions';
 import { getRoadshowArrangement, saveRoadshowArrangement } from '../../../services/roadshow';
 import type {
   RoadshowArrangement,
@@ -121,7 +121,7 @@ export default function RoadshowArrangementPage() {
 
   const { data: sessionsResponse, isLoading: sessionsLoading } = useQuery({
     queryKey: ['sessions', 'roadshow-arrangement'],
-    queryFn: () => getSessions({ page: 1, page_size: 100 }),
+    queryFn: () => getSessionOptions(),
   });
   const sessions: Session[] = useMemo(
     () => sessionsResponse?.data?.list || [],

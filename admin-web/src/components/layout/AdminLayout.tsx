@@ -1,6 +1,6 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { Suspense, useState, useMemo, useEffect } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
-import { Layout, Menu, Avatar, Dropdown, Breadcrumb, theme, Button, Typography, Spin, Tag, message } from 'antd';
+import { Drawer, Grid, Layout, Menu, Avatar, Dropdown, Breadcrumb, theme, Button, Typography, Spin, Tag, message } from 'antd';
 import {
   DashboardOutlined, CalendarOutlined, FileTextOutlined, PlaySquareOutlined,
   UserOutlined, MenuFoldOutlined, MenuUnfoldOutlined, LogoutOutlined, HomeOutlined,
@@ -14,6 +14,8 @@ const { Text } = Typography;
 
 export default function AdminLayout() {
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const mobile = !Grid.useBreakpoint().lg;
   const navigate = useNavigate();
   const location = useLocation();
   const { user, token, logout, authReady } = useAuthStore();
@@ -31,6 +33,9 @@ export default function AdminLayout() {
       return [
         { key: '/admin/dashboard', icon: <DashboardOutlined />, label: '数据大屏' },
         { key: '/admin/sessions', icon: <CalendarOutlined />, label: '场次管理' },
+        { key: '/admin/push-deliveries', icon: <FileTextOutlined />, label: '单设备活动服务通知' },
+        { key: '/admin/push-config', icon: <CloudServerOutlined />, label: '推送渠道配置' },
+        { key: '/admin/notification-drafts', icon: <FileTextOutlined />, label: '通知草稿与预览' },
         {
           key: 'sub-roadshow', icon: <UserOutlined />, label: '路演管理',
           children: [
@@ -42,22 +47,16 @@ export default function AdminLayout() {
           key: '/admin/submissions', icon: <FileTextOutlined />, label: '歌单投稿',
           children: [
             { key: '/admin/submissions/list', label: '投稿列表' },
-            { key: '/admin/submissions/statistics', label: '投稿统计' },
+            { key: '/admin/submissions/statistics', label: '歌单汇总与选段' },
           ],
         },
-        {
-          key: '/admin/songs', icon: <FileTextOutlined />, label: '歌曲管理',
-          children: [
-            { key: '/admin/songs/list', label: '歌曲库' },
-            { key: '/admin/songs/pending', label: '待审核歌曲' },
-          ],
-        },
-        { key: '/admin/playlist', icon: <PlaySquareOutlined />, label: '随机舞蹈歌单' },
+        { key: '/admin/playlist', icon: <PlaySquareOutlined />, label: '随舞曲库' },
         { key: '/admin/organizers', icon: <TeamOutlined />, label: '主办方管理' },
         { key: '/admin/object-storage', icon: <CloudServerOutlined />, label: '对象存储配置' },
         { key: '/admin/users', icon: <UserOutlined />, label: '用户管理' },
-        { key: '/admin/client-events', icon: <FileSearchOutlined />, label: '日志浏览' },
+        { key: '/admin/client-events', icon: <FileSearchOutlined />, label: '客户端事件' },
         { key: '/admin/system-logs', icon: <FileSearchOutlined />, label: '系统日志' },
+        { key: '/admin/appearance', icon: <CloudServerOutlined />, label: '站点外观' },
         { key: '/admin/api-docs', icon: <FileTextOutlined />, label: 'API 文档' },
       ];
     }
@@ -65,6 +64,9 @@ export default function AdminLayout() {
     if (isOrganizer(role)) {
       return [
         { key: '/admin/sessions', icon: <CalendarOutlined />, label: '场次管理' },
+        { key: '/admin/push-deliveries', icon: <FileTextOutlined />, label: '单设备活动服务通知' },
+        { key: '/admin/push-config', icon: <CloudServerOutlined />, label: '推送渠道配置' },
+        { key: '/admin/notification-drafts', icon: <FileTextOutlined />, label: '通知草稿与预览' },
         {
           key: 'sub-roadshow', icon: <UserOutlined />, label: '路演管理',
           children: [
@@ -76,7 +78,7 @@ export default function AdminLayout() {
           key: '/admin/submissions', icon: <FileTextOutlined />, label: '歌单投稿',
           children: [
             { key: '/admin/submissions/list', label: '投稿列表' },
-            { key: '/admin/submissions/statistics', label: '投稿统计' },
+            { key: '/admin/submissions/statistics', label: '歌单汇总与选段' },
           ],
         },
       ];
@@ -85,7 +87,7 @@ export default function AdminLayout() {
     return [];
   }, [user?.role]);
 
-  // 角色守卫：登录后拉取的 /auth/profile 中 role 不可进入后台时，重定向到用户端并提示。
+  // 角色守卫：登录后拉取的 /identity/profile 中 role 不可进入后台时，重定向到用户端并提示。
   // （后端已拦数据，此处补前端守卫与体验）
   useEffect(() => {
     if (!token || !user) return;
@@ -107,7 +109,6 @@ export default function AdminLayout() {
   const selectedKeys = [location.pathname];
   const openKeys: string[] = [];
   if (location.pathname.startsWith('/admin/submissions')) openKeys.push('/admin/submissions');
-  if (location.pathname.startsWith('/admin/songs')) openKeys.push('/admin/songs');
   if (location.pathname.startsWith('/admin/roadshow')) openKeys.push('sub-roadshow');
 
   const dropdownItems = [
@@ -124,20 +125,28 @@ export default function AdminLayout() {
   };
 
   const handleMenuClick = ({ key }: { key: string }) => {
+    setMobileOpen(false);
     if (key.startsWith('/admin')) navigate(key);
   };
 
   const isDashboard = location.pathname === '/admin/dashboard';
+  const menu = <Menu theme="light" mode="inline" selectedKeys={selectedKeys} defaultOpenKeys={openKeys}
+    items={menuItems} onClick={handleMenuClick} style={{ padding: '12px 0', background: 'transparent' }} />;
+  const labels = menuItems.flatMap(item => 'children' in item && item.children ? item.children : [{ key: item.key, label: item.label }]);
+  const current = labels.find(item => item.key === location.pathname)?.label
+    ?? (location.pathname.includes('/submissions/') ? '投稿详情' : location.pathname.endsWith('/profile') ? '个人信息' : '活动管理');
 
   return (
     <Layout className="rd-admin-layout" style={{ minHeight: '100vh', background: '#f5f7fb' }}>
+      {mobile ? <Drawer title="开放平台后台" placement="left" open={mobileOpen}
+        onClose={() => setMobileOpen(false)} size={258} styles={{ body: { padding: 0 } }}>{menu}</Drawer> :
       <Sider trigger={null} collapsible collapsed={collapsed} theme="light" width={232}
         style={{ overflow: 'auto', height: '100vh', position: 'fixed', left: 0, top: 0, bottom: 0, zIndex: 100,
           background: 'rgba(255,255,255,0.94)', borderRight: '1px solid #e6eaf2', boxShadow: '8px 0 30px rgba(15,23,42,0.04)' }}>
         <div style={{ height: 72, display: 'flex', alignItems: 'center', justifyContent: collapsed ? 'center' : 'flex-start',
           gap: 12, padding: collapsed ? 0 : '0 20px', borderBottom: '1px solid #eef2f7' }}>
           <div style={{ width: 38, height: 38, borderRadius: 15, display: 'grid', placeItems: 'center', color: '#fff',
-            background: 'linear-gradient(135deg, #007aff 0%, #24a8ff 100%)', boxShadow: '0 12px 24px rgba(0, 122, 255, 0.22)',
+            background: 'linear-gradient(135deg, var(--rd-primary), var(--rd-sky))', boxShadow: '0 12px 24px rgba(0, 122, 255, 0.22)',
             fontWeight: 800, flexShrink: 0 }}>RD</div>
           {!collapsed && (
             <div style={{ minWidth: 0 }}>
@@ -146,24 +155,25 @@ export default function AdminLayout() {
             </div>
           )}
         </div>
-        <Menu theme="light" mode="inline" selectedKeys={selectedKeys} defaultOpenKeys={openKeys}
-          items={menuItems} onClick={handleMenuClick} style={{ padding: '14px 0', background: 'transparent' }} />
-      </Sider>
-      <Layout style={{ marginLeft: collapsed ? 80 : 232, transition: 'margin-left 0.2s', background: '#f5f7fb' }}>
-        <Header style={{ height: 72, padding: '0 28px', background: 'rgba(255, 255, 255, 0.88)', backdropFilter: 'blur(18px)',
+        {menu}
+      </Sider>}
+      <Layout style={{ minWidth: 0, marginLeft: mobile ? 0 : collapsed ? 80 : 232, transition: 'margin-left 0.2s', background: '#f5f7fb' }}>
+        <Header style={{ height: mobile ? 58 : 72, padding: mobile ? '0 14px' : '0 28px', background: 'rgba(255, 255, 255, 0.88)', backdropFilter: 'blur(18px)',
           display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e6eaf2',
           position: 'sticky', top: 0, zIndex: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 16, minWidth: 0 }}>
-            <Button type="text" shape="circle" icon={React.createElement(collapsed ? MenuUnfoldOutlined : MenuFoldOutlined)}
-              onClick={() => setCollapsed(!collapsed)} />
-            <Breadcrumb items={[{ title: <span style={{ cursor: 'pointer' }} onClick={() => navigate('/')}>首页</span> }, { title: location.pathname.split('/').filter(Boolean).slice(1).join(' / ') || '管理' }]} />
+            <Button type="text" shape="circle" aria-label={mobile ? '打开管理菜单' : collapsed ? '展开管理菜单' : '收起管理菜单'}
+              icon={React.createElement(mobile || collapsed ? MenuUnfoldOutlined : MenuFoldOutlined)}
+              onClick={() => mobile ? setMobileOpen(true) : setCollapsed(!collapsed)} />
+            {mobile ? <Text strong ellipsis>{current}</Text> :
+              <Breadcrumb items={[{ title: <a href="/">首页</a> }, { title: current }]} />}
           </div>
           <Dropdown menu={{ items: dropdownItems, onClick: handleDropdownClick }} placement="bottomRight">
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, height: 44, lineHeight: 'normal', cursor: 'pointer',
-              padding: '5px 12px 5px 5px', borderRadius: 999, background: '#f7f9fc', border: '1px solid #e6eaf2' }}>
+              padding: mobile ? '5px' : '5px 12px 5px 5px', borderRadius: 999, background: '#f7f9fc', border: '1px solid #e6eaf2' }}>
               <Avatar size={34} src={user?.avatar_url} style={{ background: themeToken.colorPrimary }}
                 icon={!user?.avatar_url ? <UserOutlined /> : undefined} />
-              <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.25 }}>
+              <div style={{ display: mobile ? 'none' : 'flex', flexDirection: 'column', lineHeight: 1.25 }}>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <span style={{ fontWeight: 600 }}>{user?.nickname || user?.username || '管理员'}</span>
                   {isSuperAdmin(user?.role)
@@ -179,10 +189,10 @@ export default function AdminLayout() {
             </div>
           </Dropdown>
         </Header>
-        <Content style={{ margin: 24, padding: isDashboard ? 0 : 24, background: isDashboard ? 'transparent' : '#ffffff',
+        <Content style={{ minWidth: 0, margin: mobile ? 10 : 24, padding: isDashboard || mobile ? 0 : 24, background: isDashboard ? 'transparent' : '#ffffff',
           borderRadius: isDashboard ? 0 : 24, border: isDashboard ? 'none' : '1px solid #e6eaf2',
           boxShadow: isDashboard ? 'none' : '0 18px 48px rgba(15, 23, 42, 0.06)', minHeight: 280 }}>
-          <Outlet />
+          <Suspense fallback={<Spin style={{ display: 'block', margin: 40 }} />}><Outlet /></Suspense>
         </Content>
       </Layout>
     </Layout>

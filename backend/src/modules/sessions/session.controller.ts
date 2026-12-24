@@ -1,4 +1,5 @@
 import { Controller, Get, Param, Query } from '@nestjs/common';
+import { param } from '../../common/utils/input';
 import { SessionService } from './session.service';
 
 @Controller('sessions')
@@ -7,13 +8,11 @@ export class SessionController {
 
   @Get()
   findAll(@Query('organizer_id') organizerId?: string) {
-    // 非法值忽略：仅当为有限数字时才作为主办方过滤条件透传。
-    const parsed = organizerId !== undefined && organizerId !== '' ? Number(organizerId) : NaN;
-    return this.sessionService.findAllPublic(Number.isFinite(parsed) ? parsed : undefined);
+    return this.sessionService.findAllPublic(organizerId === undefined ? undefined : param(organizerId, '主办方编号'));
   }
 
   @Get(':id')
   findOne(@Param('id') id: string) {
-    return this.sessionService.findOne(+id);
+    return this.sessionService.findOne(param(id));
   }
 }

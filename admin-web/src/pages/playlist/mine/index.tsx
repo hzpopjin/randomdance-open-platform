@@ -41,7 +41,7 @@ export default function MySubmissionsPage() {
             <Title level={4} style={{ margin: 0 }}>我的投稿</Title>
             <Button type="primary" onClick={() => navigate('/playlist/browse')}>新建投稿</Button>
           </div>
-          <Table columns={columns} dataSource={data} rowKey="id" loading={loading}
+          <Table scroll={{ x: 620 }} columns={columns} dataSource={data} rowKey="id" loading={loading}
             pagination={{ current: page, total, pageSize: 10, onChange: fetchData }} />
         </Card>
       </div>

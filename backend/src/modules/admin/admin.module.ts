@@ -13,7 +13,6 @@ import { SubmissionSong } from '../submissions/entities/submission-song.entity';
 import { Song } from '../songs/entities/song.entity';
 import { SystemLog } from '../system-logs/entities/system-log.entity';
 import { ClientEvent } from '../client-events/entities/client-event.entity';
-import { AdminAuthController } from './admin-auth.controller';
 import { AdminSessionController } from './admin-session.controller';
 import { AdminRoadshowController } from './admin-roadshow.controller';
 import { AdminSubmissionController } from './admin-submission.controller';
@@ -21,13 +20,14 @@ import { AdminSongController } from './admin-song.controller';
 import { AdminUserController } from './admin-user.controller';
 import { AdminDashboardController } from './admin-dashboard.controller';
 import { RoadshowExportService } from './roadshow-export.service';
+import { LineupService } from './lineup.service';
 import { SubmissionExportService } from './submission-export.service';
 import { AdminRoadshowArrangementService } from './admin-roadshow-arrangement.service';
-import { SongService } from '../songs/song.service';
+import { SongModule } from '../songs/song.module';
 
 @Module({
   imports: [
-    AuthModule,
+    AuthModule, SongModule,
     RoadshowModule,
     TypeOrmModule.forFeature([
       User, Session, RoadshowRegistration, RegistrationMember,
@@ -36,10 +36,10 @@ import { SongService } from '../songs/song.service';
     ]),
   ],
   controllers: [
-    AdminAuthController, AdminSessionController, AdminRoadshowController,
+    AdminSessionController, AdminRoadshowController,
     AdminSubmissionController, AdminSongController, AdminUserController,
     AdminDashboardController,
   ],
-  providers: [RoadshowExportService, SubmissionExportService, AdminRoadshowArrangementService, SongService],
+  providers: [LineupService, RoadshowExportService, SubmissionExportService, AdminRoadshowArrangementService],
 })
 export class AdminModule {}

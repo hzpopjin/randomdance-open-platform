@@ -1,10 +1,12 @@
-import { Controller, Get, Post, Put, Delete, Param, Query, Body, UseGuards, HttpException, HttpStatus, ConflictException } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Param, Query, Body, UseGuards, BadRequestException, ConflictException } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
-import { UserRole } from '../users/entities/user.entity';
+import { User, UserRole } from '../users/entities/user.entity';
 import { InjectRepository } from '@nestjs/typeorm';
-import { QueryFailedError, Repository } from 'typeorm';
+import { EntityManager, In, QueryFailedError, Repository } from 'typeorm';
+import { param } from '../../common/utils/input';
+import { sessionInput } from '../sessions/session-input';
 import { Session } from '../sessions/entities/session.entity';
 import { RoadshowRegistration } from '../roadshow/entities/roadshow-registration.entity';
 import { Submission } from '../submissions/entities/submission.entity';
@@ -18,8 +20,6 @@ import { isOrganizer, isSuperAdmin, assertSessionOwned, ScopeUser } from '../../
 export class AdminSessionController {
   constructor(
     @InjectRepository(Session) private sessionRepo: Repository<Session>,
-    @InjectRepository(RoadshowRegistration) private registrationRepo: Repository<RoadshowRegistration>,
-    @InjectRepository(Submission) private submissionRepo: Repository<Submission>,
   ) {}
 
   @Get()
@@ -37,7 +37,7 @@ export class AdminSessionController {
       FROM sessions s
       LEFT JOIN users o ON o.id = s.organizer_id
       ${whereClause}
-      ORDER BY s.event_date DESC LIMIT ? OFFSET ?`,
+      ORDER BY s.event_date DESC, s.id DESC LIMIT ? OFFSET ?`,
       params,
     );
     const total = organizerScoped
@@ -46,39 +46,37 @@ export class AdminSessionController {
     return { list: rows, total, page, page_size };
   }
 
+  private async owner(manager: EntityManager, actor: ScopeUser, requested?: number) {
+    if (!isSuperAdmin(actor) || requested == null || requested === actor.id) return actor.id;
+    const available = await manager.existsBy(User, {
+      id: requested, status: 1, is_guest: 0, role: In([UserRole.ADMIN, UserRole.ORGANIZER]),
+    });
+    if (!available) throw new BadRequestException('请选择已启用的主办方');
+    return requested;
+  }
+
   @Post()
-  create(@Body() body: Partial<Session>, @CurrentUser() user: ScopeUser) {
-    // 杜绝 mass-assignment：主键与审计列不得由请求体决定（save() 会以 body.id 作为主键走 UPDATE 分支）。
-    delete body.id;
-    delete body.created_at;
-    delete body.updated_at;
-    // 取消态只能经受归属校验的 cancel / restore 专用端点变更。
-    delete body.is_cancelled;
-    delete body.cancelled_at;
-    const session = this.sessionRepo.create(body);
-    // organizer_id 由服务端决定：主办方强制自身，超管可显式指定，缺省为自身（系统主办方）。
-    session.organizer_id = isSuperAdmin(user) ? (body.organizer_id ?? user.id) : user.id;
-    this.assertRoadshowSelectionConfig(session);
-    return this.sessionRepo.save(session);
+  async create(@Body() body: unknown, @CurrentUser() user: ScopeUser) {
+    const data = sessionInput(body);
+    data.organizer_id = await this.owner(this.sessionRepo.manager, user, data.organizer_id);
+    return this.sessionRepo.save(this.sessionRepo.create(data));
+  }
+
+  private mutate<T>(id: string, user: ScopeUser, work: (manager: EntityManager, session: Session) => Promise<T>) {
+    return this.sessionRepo.manager.transaction(async manager => {
+      const session = await manager.findOne(Session, { where: { id: param(id) }, lock: { mode: 'pessimistic_write' } });
+      assertSessionOwned(session, user);
+      return work(manager, session);
+    });
   }
 
   @Put(':id')
-  async update(@Param('id') id: string, @Body() body: Partial<Session>, @CurrentUser() user: ScopeUser) {
-    const session = await this.sessionRepo.findOne({ where: { id: +id } });
-    if (!session) throw new HttpException('场次不存在', HttpStatus.NOT_FOUND);
-    assertSessionOwned(session, user);
-    // 主办方不得通过 body 改归属；超管可重新指派 organizer_id。
-    if (isOrganizer(user)) delete body.organizer_id;
-    // 杜绝 mass-assignment：主键与审计列不得由请求体决定（否则 save() 会以 body.id 改写他方场次）。
-    delete body.id;
-    delete body.created_at;
-    delete body.updated_at;
-    // 取消态只能经受归属校验的 cancel / restore 专用端点变更。
-    delete body.is_cancelled;
-    delete body.cancelled_at;
-    Object.assign(session, body);
-    this.assertRoadshowSelectionConfig(session);
-    return this.sessionRepo.save(session);
+  update(@Param('id') id: string, @Body() body: unknown, @CurrentUser() user: ScopeUser) {
+    return this.mutate(id, user, async (manager, session) => {
+      const data = sessionInput(body, session);
+      data.organizer_id = await this.owner(manager, user, data.organizer_id ?? session.organizer_id);
+      return manager.save(Object.assign(session, data));
+    });
   }
 
   @Put(':id/cancel')
@@ -88,52 +86,29 @@ export class AdminSessionController {
   restore(@Param('id') id: string, @CurrentUser() user: ScopeUser) { return this.setCancellation(id, false, user); }
 
   @Delete(':id')
-  async remove(@Param('id') id: string, @CurrentUser() user: ScopeUser) {
-    const sessionId = Number(id);
-    const session = await this.sessionRepo.findOne({ where: { id: sessionId } });
-    if (!session) throw new HttpException('场次不存在', HttpStatus.NOT_FOUND);
-    assertSessionOwned(session, user);
-    const [regCount, subCount] = await Promise.all([
-      this.registrationRepo.count({ where: { session_id: sessionId } }),
-      this.submissionRepo.count({ where: { session_id: sessionId } }),
-    ]);
-    if (regCount > 0 || subCount > 0) {
-      throw new ConflictException(`该场次已有 ${regCount} 条路演报名和 ${subCount} 条歌单投稿，无法删除`);
-    }
-    try { await this.sessionRepo.delete(sessionId); }
-    catch (error) { if (error instanceof QueryFailedError) throw new ConflictException('该场次已产生关联数据，无法删除'); throw error; }
-    return { id: session.id, name: session.name };
+  remove(@Param('id') id: string, @CurrentUser() user: ScopeUser) {
+    return this.mutate(id, user, async (manager, session) => {
+      const condition = { session_id: session.id };
+      const registrations = await manager.countBy(RoadshowRegistration, condition);
+      const requests = await manager.countBy(Submission, condition);
+      if (registrations || requests) {
+        throw new ConflictException(`该场次已有 ${registrations} 条路演报名和 ${requests} 条歌单投稿，无法删除`);
+      }
+      try {
+        await manager.delete(Session, session.id);
+      } catch (error) {
+        if (error instanceof QueryFailedError) throw new ConflictException('该场次已产生关联数据，无法删除');
+        throw error;
+      }
+      return { id: session.id, name: session.name };
+    });
   }
 
-  private async setCancellation(id: string, isCancelled: boolean, user: ScopeUser) {
-    const session = await this.sessionRepo.findOne({ where: { id: +id } });
-    if (!session) throw new HttpException('场次不存在', HttpStatus.NOT_FOUND);
-    assertSessionOwned(session, user);
-    session.is_cancelled = isCancelled;
-    session.cancelled_at = isCancelled ? new Date() : null;
-    return this.sessionRepo.save(session);
-  }
-
-  private assertRoadshowSelectionConfig(session: Session) {
-    const slotMinutes = Number(session.roadshow_slot_minutes);
-    const halftimeDelayMinutes = Number(session.roadshow_halftime_delay_minutes);
-    if (!Number.isInteger(slotMinutes) || slotMinutes < 1 || slotMinutes > 60) {
-      throw new HttpException('每组路演时长必须是 1 至 60 分钟的整数', HttpStatus.BAD_REQUEST);
-    }
-    if (!Number.isInteger(halftimeDelayMinutes) || halftimeDelayMinutes < 0 || halftimeDelayMinutes > 360) {
-      throw new HttpException('中场延后时间必须是 0 至 360 分钟的整数', HttpStatus.BAD_REQUEST);
-    }
-    if (!session.roadshow_selection_enabled) return;
-    if (!session.roadshow_selection_open_at) {
-      throw new HttpException('启用路演选位时必须设置开放时间', HttpStatus.BAD_REQUEST);
-    }
-    const openAt = new Date(session.roadshow_selection_open_at).getTime();
-    const eventAt = new Date(session.event_date).getTime();
-    if (!Number.isFinite(openAt)) {
-      throw new HttpException('选位开放时间无效', HttpStatus.BAD_REQUEST);
-    }
-    if (Number.isFinite(eventAt) && openAt >= eventAt) {
-      throw new HttpException('选位开放时间必须早于活动开始时间', HttpStatus.BAD_REQUEST);
-    }
+  private setCancellation(id: string, isCancelled: boolean, user: ScopeUser) {
+    return this.mutate(id, user, async (manager, session) => {
+      session.is_cancelled = isCancelled;
+      session.cancelled_at = isCancelled ? new Date() : null;
+      return manager.save(session);
+    });
   }
 }

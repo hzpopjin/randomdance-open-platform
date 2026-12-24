@@ -28,7 +28,7 @@ export class UpdateObjectStorageConfigDto {
   region: string;
 
   @IsString()
-  @Matches(/^(?:https?:\/\/)?[A-Za-z0-9.-]+(?::\d+)?$/, {
+  @Matches(/^(?:https:\/\/)?tos-[a-z0-9-]+\.volces\.com$/i, {
     message: 'Endpoint 应为 TOS 访问域名，例如 tos-cn-beijing.volces.com',
   })
   @MaxLength(255)
@@ -43,7 +43,7 @@ export class UpdateObjectStorageConfigDto {
 
   @IsOptional()
   @IsString()
-  @IsUrl({ require_protocol: true }, { message: '访问域名必须是完整的 HTTP(S) URL' })
+  @IsUrl({ require_protocol: true, protocols: ['https'] }, { message: '访问域名必须是完整的 HTTPS URL' })
   @MaxLength(512)
   publicBaseUrl?: string;
 

@@ -1,27 +1,11 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
+const target = 'http://127.0.0.1:3002'
 export default defineConfig({
   plugins: [react()],
-  build: {
-    emptyOutDir: false,
-  },
   server: {
-    host: '0.0.0.0',
-    proxy: {
-      '/fa-api': {
-        target: 'https://chunyin.jilllees.top:8443',
-        changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/fa-api/, '/api'),
-      },
-      '/api/v1': {
-        target: 'http://localhost:3002',
-        changeOrigin: true,
-      },
-      '/uploads': {
-        target: 'http://localhost:3002',
-        changeOrigin: true,
-      },
-    },
+    host: '127.0.0.1',
+    proxy: { '/open/v2': { target }, '/uploads': { target } },
   },
 })

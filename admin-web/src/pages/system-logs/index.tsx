@@ -57,7 +57,7 @@ export default function SystemLogsPage() {
           </Popconfirm>
         </Space>
       )}
-      <Table columns={columns} dataSource={data} rowKey="id" loading={loading}
+      <Table scroll={{ x: 900 }} columns={columns} dataSource={data} rowKey="id" loading={loading}
         rowSelection={{ selectedRowKeys, onChange: (keys) => setSelectedRowKeys(keys as number[]) }}
         pagination={{ current: page, total, pageSize: 10, onChange: fetchData }} />
       <Drawer title="日志详情" open={drawerOpen} onClose={() => setDrawerOpen(false)} width={600}>

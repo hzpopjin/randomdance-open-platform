@@ -1,11 +1,11 @@
 import { useState, useEffect } from 'react';
 import { Card, Table, Tag, Space, Select, Input, Button, message, Drawer, Descriptions, Popconfirm, Modal, Form } from 'antd';
 import { EyeOutlined, DeleteOutlined } from '@ant-design/icons';
-import { getSubmissions, getSubmissionDetail, reviewSubmission, batchReviewSubmissions, deleteSubmission, batchDeleteSubmissions, exportSubmissions } from '../../../services/submissions';
-import { getSessions } from '../../../services/sessions';
+import { getSubmissions, getSubmissionDetail, reviewSubmission, batchReviewSubmissions, batchDeleteSubmissions, exportSubmissions } from '../../../services/submissions';
+import { getSessionOptions } from '../../../services/sessions';
 import { SUBMISSION_STATUS_MAP } from '../../../config/constants';
 import ExportButton from '../../../components/common/ExportButton';
-import PlayPartTag from '../../../components/common/PlayPartTag';
+import EntryTable from '../../../components/catalog/EntryTable';
 import dayjs from 'dayjs';
 
 export default function SubmissionListPage() {
@@ -32,7 +32,7 @@ export default function SubmissionListPage() {
 
   useEffect(() => {
     fetchData();
-    getSessions({ page: 1, page_size: 100 }).then((res) => setSessions(res.data.list)).catch(() => {});
+    getSessionOptions().then((res) => setSessions(res.data.list)).catch(() => message.error("场次加载失败，请刷新后重试"));
   }, []);
 
   const handleView = async (id: number) => {
@@ -61,11 +61,11 @@ export default function SubmissionListPage() {
   ];
 
   return (
-    <Card title="歌单投稿列表" extra={<ExportButton sessions={sessions} onExport={(sid) => exportSubmissions({ session_id: sid }).then((res: any) => res.data || res)} defaultSessionId={filters.session_id} />}>
+    <Card title="歌单投稿列表" extra={<ExportButton sessions={sessions} onExport={(sid) => exportSubmissions(sid)} defaultSessionId={filters.session_id} />}>
       <Space style={{ marginBottom: 16 }} wrap>
-        <Select placeholder="场次" allowClear style={{ width: 180 }} value={filters.session_id} onChange={(v) => setFilters({ ...filters, session_id: v })} options={sessions.map((s) => ({ value: s.id, label: s.name }))} />
+        <Select showSearch={{ optionFilterProp: 'label' }} placeholder="场次" allowClear style={{ width: 180 }} value={filters.session_id} onChange={(v) => setFilters({ ...filters, session_id: v })} options={sessions.map((s) => ({ value: s.id, label: s.name }))} />
         <Select placeholder="状态" allowClear style={{ width: 120 }} value={filters.status} onChange={(v) => setFilters({ ...filters, status: v })} options={[{ value: 'pending', label: '待审核' }, { value: 'approved', label: '已收录' }, { value: 'rejected', label: '已拒绝' }]} />
-        <Input.Search placeholder="搜索用户" style={{ width: 200 }} value={filters.keyword} onChange={(e) => setFilters({ ...filters, keyword: e.target.value })} onSearch={() => fetchData(1)} allowClear />
+        <Input.Search placeholder="搜索用户名或昵称" style={{ width: 200 }} value={filters.keyword} onChange={(e) => setFilters({ ...filters, keyword: e.target.value })} onSearch={() => fetchData(1)} allowClear />
         <Button onClick={() => fetchData(1)}>查询</Button>
       </Space>
       {selectedRowKeys.length > 0 && (
@@ -77,29 +77,26 @@ export default function SubmissionListPage() {
           </Popconfirm>
         </Space>
       )}
-      <Table columns={columns} dataSource={data} rowKey="id" loading={loading}
+      <Table scroll={{ x: 830 }} columns={columns} dataSource={data} rowKey="id" loading={loading}
         rowSelection={{ selectedRowKeys, onChange: (keys) => setSelectedRowKeys(keys as number[]) }}
         pagination={{ current: page, total, pageSize: 10, onChange: fetchData }} />
-      <Drawer title="投稿详情" open={drawerOpen} onClose={() => setDrawerOpen(false)} width={600}>
+      <Drawer title="投稿详情" open={drawerOpen} onClose={() => setDrawerOpen(false)} width={760}>
         {detail && (
           <>
             <Descriptions column={1} bordered style={{ marginBottom: 16 }}>
               <Descriptions.Item label="ID">{detail.id}</Descriptions.Item>
               <Descriptions.Item label="用户">{detail.user_nickname} ({detail.username})</Descriptions.Item>
-              <Descriptions.Item label="手机">{detail.user_phone || '-'}</Descriptions.Item>
               <Descriptions.Item label="场次">{detail.session_name}</Descriptions.Item>
               <Descriptions.Item label="状态">{(() => { const c = (SUBMISSION_STATUS_MAP as any)[detail.status]; return <Tag color={c?.color}>{c?.label}</Tag>; })()}</Descriptions.Item>
               {detail.review_comment && <Descriptions.Item label="审核备注">{detail.review_comment}</Descriptions.Item>}
               <Descriptions.Item label="提交时间">{detail.created_at?.slice(0, 19).replace('T', ' ')}</Descriptions.Item>
             </Descriptions>
             <Card title="歌曲列表" size="small">
-              <Table dataSource={detail.songs || []} rowKey="id" pagination={false} size="small"
-                columns={[
-                  { title: '歌曲名', dataIndex: 'song_name' },
-                  { title: '歌手', dataIndex: 'artist_name' },
-                  { title: '段落', dataIndex: 'play_part', render: (v: number) => <PlayPartTag playPart={v} /> },
-                  { title: '参考链接', dataIndex: 'reference_url', render: (v: string) => v ? <a href={v} target="_blank" rel="noreferrer">查看</a> : '-' },
-                ]} />
+              <EntryTable data={detail} onChange={(entry, category) => {
+                setDetail((current: any) => current?.id !== detail.id ? current : ({
+                  ...current, songs: current.songs.map((line: any) => line.id === entry ? { ...line, category } : line),
+                }));
+              }} />
             </Card>
           </>
         )}

@@ -23,10 +23,14 @@ export default function ProfilePage() {
     setLoading(true);
     try {
       const data: any = { nickname: values.nickname, phone: values.phone, email: values.email };
-      if (values.password) data.password = values.password;
+      if (values.password) {
+        data.currentPassword = values.currentPassword;
+        data.password = values.password;
+      }
       await updateProfile(data);
       await fetchProfile();
       message.success('保存成功');
+      form.setFieldValue('currentPassword', undefined);
       form.setFieldValue('password', undefined);
       form.setFieldValue('confirmPassword', undefined);
     } catch (e: any) { message.error(e.message); }
@@ -42,7 +46,7 @@ export default function ProfilePage() {
             showIcon
             icon={<CrownOutlined />}
             message="游客模式"
-            description="你当前以游客身份使用平台。登录或注册正式账号后，可在不同设备同步你的报名和投稿记录。"
+            description="游客记录只属于当前游客身份。登录或注册正式账号不会合并这些记录，退出登录会清除本机游客凭据。"
             action={<Button size="small" type="primary" onClick={() => navigate('/login')}>登录 / 注册</Button>}
             style={{ marginBottom: 16 }}
           />
@@ -57,16 +61,25 @@ export default function ProfilePage() {
             <Form.Item name="nickname" label="昵称"><Input /></Form.Item>
             <Form.Item name="phone" label="手机号"><Input /></Form.Item>
             <Form.Item name="email" label="邮箱"><Input /></Form.Item>
-            <Form.Item name="password" label="新密码（留空则不修改）"><Input.Password /></Form.Item>
-            <Form.Item name="confirmPassword" label="确认新密码" dependencies={['password']}
-              rules={[({ getFieldValue }) => ({
-                validator(_, value) {
-                  if (!value || getFieldValue('password') === value) return Promise.resolve();
-                  return Promise.reject(new Error('两次输入的密码不一致'));
-                },
-              })]}>
-              <Input.Password />
-            </Form.Item>
+            {!isGuest && <>
+              <Form.Item name="currentPassword" label="当前密码" dependencies={['password']}
+                rules={[({ getFieldValue }) => ({ required: !!getFieldValue('password'), message: '请先填写当前密码' })]}>
+                <Input.Password autoComplete="current-password" />
+              </Form.Item>
+              <Form.Item name="password" label="新密码（留空则不修改）" extra="修改成功后会退出其他设备"
+                rules={[{ min: 6, max: 64, message: '密码需要 6 到 64 个字符，最多 72 字节' }]}>
+                <Input.Password autoComplete="new-password" />
+              </Form.Item>
+              <Form.Item name="confirmPassword" label="确认新密码" dependencies={['password']}
+                rules={[({ getFieldValue }) => ({
+                  validator(_, value) {
+                    if ((!value && !getFieldValue('password')) || getFieldValue('password') === value) return Promise.resolve();
+                    return Promise.reject(new Error('两次输入的密码不一致'));
+                  },
+                })]}>
+                <Input.Password autoComplete="new-password" />
+              </Form.Item>
+            </>}
             <Form.Item><Button type="primary" htmlType="submit" loading={loading}>保存修改</Button></Form.Item>
           </Form>
         </Card>

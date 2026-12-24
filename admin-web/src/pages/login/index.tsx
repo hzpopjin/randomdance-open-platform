@@ -18,8 +18,7 @@ export default function LoginPage() {
     try {
       await login(values.username, values.password);
       const redirect = searchParams.get('redirect');
-      // 优先尊重 redirect 回跳（保证游客/普通用户被拦截后的回跳不受影响）。
-      if (redirect) {
+      if (redirect && /^\/(?![\/\\])/.test(redirect) && !/[\r\n\t\\]/.test(redirect)) {
         navigate(redirect, { replace: true });
         return;
       }
@@ -36,13 +35,13 @@ export default function LoginPage() {
   };
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24,
+    <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24,
       background: 'linear-gradient(135deg, #eef7ff 0%, #ffffff 48%, #f5f7fb 100%)' }}>
       <Card className="rd-glass-card" style={{ width: 'min(980px, 100%)', overflow: 'hidden', borderRadius: 30 }} styles={{ body: { padding: 0 } }}>
         <Row>
-          <Col xs={24} lg={12}>
+          <Col xs={0} lg={12}>
             <div style={{ minHeight: 560, height: '100%', padding: '56px 44px', color: '#fff',
-              background: 'linear-gradient(145deg, rgba(0,122,255,0.92), rgba(36,168,255,0.76))',
+              background: 'linear-gradient(145deg, var(--rd-primary-strong), var(--rd-sky))',
               display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -66,7 +65,7 @@ export default function LoginPage() {
                 </div>
                 <Title style={{ color: '#fff', margin: '24px 0 16px', fontSize: 46, lineHeight: 1.08 }}>登录开放平台</Title>
                 <Paragraph style={{ color: 'rgba(255,255,255,0.82)', fontSize: 17, lineHeight: 1.8, margin: 0 }}>
-                  管理报名、投稿歌单、查看活动记录，让每一次活动流转都清晰顺畅。
+                  登录后可以跨设备查看自己的报名和投稿。主办方可在后台审核报名、编排路演和确认歌单。
                 </Paragraph>
               </div>
               <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -84,7 +83,7 @@ export default function LoginPage() {
             </div>
           </Col>
           <Col xs={24} lg={12}>
-            <div style={{ padding: '64px 46px', minHeight: 560, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+            <div style={{ padding: 'clamp(24px, 6vw, 46px)', minHeight: 'min(560px, 72dvh)', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
               <div style={{ marginBottom: 30 }}>
                 <Title level={2} style={{ margin: 0 }}>欢迎回来</Title>
                 <Text type="secondary">使用平台账号登录</Text>

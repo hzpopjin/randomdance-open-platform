@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { TosClient, TosServerError } from '@volcengine/tos-sdk';
+import { TosClient } from '@volcengine/tos-sdk';
 import { Repository } from 'typeorm';
 import { UpdateObjectStorageConfigDto } from './dto/object-storage-config.dto';
 import { ObjectStorageConfig } from './entities/object-storage-config.entity';
@@ -8,7 +8,7 @@ import { ObjectStorageConfigCryptoService } from './object-storage-config-crypto
 
 const DEFAULT_REGION = 'cn-beijing';
 const DEFAULT_ENDPOINT = 'tos-cn-beijing.volces.com';
-const DEFAULT_KEY_PREFIX = 'chaojifather';
+const DEFAULT_KEY_PREFIX = 'rd-open';
 export const DEFAULT_ROADSHOW_MEDIA_NAME_TEMPLATE = '{registrationNumber}_{songName}_{groupName}';
 const ROADSHOW_MEDIA_NAME_VARIABLES = new Set([
   'registrationNumber',
@@ -145,6 +145,12 @@ export class ObjectStorageConfigService {
     }
     config.region = input.region.trim() || DEFAULT_REGION;
     config.endpoint = endpoint || DEFAULT_ENDPOINT;
+    if (input.publicBaseUrl) {
+      const url = new URL(input.publicBaseUrl);
+      if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
+        throw new BadRequestException('访问根地址应为不带凭证、查询或锚点的 HTTPS 地址');
+      }
+    }
     config.public_base_url = (input.publicBaseUrl || '').trim().replace(/\/+$/, '');
     config.key_prefix = input.keyPrefix.trim().replace(/^\/+|\/+$/g, '');
     const nameTemplate = input.roadshowMediaNameTemplate?.trim() || DEFAULT_ROADSHOW_MEDIA_NAME_TEMPLATE;
@@ -171,7 +177,7 @@ export class ObjectStorageConfigService {
       accessKeyId: config.access_key_id,
       accessKeySecret: this.cryptoService.decrypt(config.access_key_secret_ciphertext),
       region: config.region || DEFAULT_REGION,
-      endpoint: config.endpoint || DEFAULT_ENDPOINT,
+      endpoint: this.normalizeEndpoint(config.endpoint || DEFAULT_ENDPOINT),
       bucket: config.bucket,
       publicBaseUrl: config.public_base_url || '',
       keyPrefix: config.key_prefix,
@@ -188,7 +194,7 @@ export class ObjectStorageConfigService {
       connectionTimeout: 5_000,
       requestTimeout: 15_000,
       maxRetryCount: 2,
-      userAgentProductName: 'chaojifather-api',
+      userAgentProductName: 'rd-open-api',
     });
     // The host process may use a local HTTP proxy for package downloads. Axios 0.x
     // auto-detects those variables and combines the HTTP proxy with TOS's HTTPS
@@ -207,15 +213,8 @@ export class ObjectStorageConfigService {
         region: config.region,
         requestId: response.requestId,
       };
-    } catch (error) {
-      if (error instanceof TosServerError) {
-        throw new BadRequestException(
-          `TOS 连接失败：${error.code || error.message}${error.requestId ? `（RequestId: ${error.requestId}）` : ''}`,
-        );
-      }
-      throw new BadRequestException(
-        `TOS 连接失败：${error instanceof Error ? error.message : '未知错误'}`,
-      );
+    } catch {
+      throw new BadRequestException('TOS 连接失败，请检查地域、存储桶和授权');
     }
   }
 
@@ -236,7 +235,11 @@ export class ObjectStorageConfigService {
   }
 
   private normalizeEndpoint(endpoint: string): string {
-    return endpoint.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+    const host = endpoint.trim().replace(/^https:\/\//i, '').toLowerCase();
+    if (!/^tos-[a-z0-9-]+\.volces\.com$/.test(host)) {
+      throw new BadRequestException('请填写 TOS 地域访问域名');
+    }
+    return host;
   }
 
   private async getEntity(): Promise<ObjectStorageConfig | null> {

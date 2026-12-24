@@ -1,13 +1,10 @@
-# 上传 / TOS 对象存储 · 新增
+# 上传 / TOS 对象存储
 
-平台提供两套上传能力：
+本页只涉及路演素材。随舞歌曲及段落的上传和试听见[曲库](/api/song)。
 
 1. **通用上传** `POST /upload`：小文件音频直接上传（`multipart/form-data`）。未启用对象存储时回退写入本地磁盘 `backend/uploads/`，返回 `/uploads/<filename>`；启用后委托对象存储服务上传，返回体结构 `{ url, filename, originalname }` 保持不变。
 2. **路演素材直传 / 本地回退**：音频 / 审核视频先申请上传方式，响应中的 `mode` 决定后续流程——`direct` 走「预签名 PUT 直传 TOS → 完成确认」三步；`local` 走后端 multipart 端点 `POST /roadshow/registrations/:id/media/:type` 中转落盘。
 
-::: warning 接口状态
-上传改造与对象存储由后端并行实现。素材直传路由挂在用户报名控制器 `roadshow/registrations` 下，管理端配置在 `admin/object-storage`。是否回退本地由对象存储配置的 `enabled` 决定，两条上传通道的回退行为不同，详见下文「存储模式与回退」。
-:::
 
 ## 存储模式与回退
 
@@ -18,8 +15,8 @@
 | `POST /upload`（通用上传） | 回退写入本地磁盘 `backend/uploads/`，`url` 为 `/uploads/<filename>` | 委托对象存储服务上传到 `roadshow-audio` 目录，`url` 为对象 URL；返回体结构不变 |
 | 路演素材 `.../media/:type/upload-url` | 响应 `mode = "local"`，改走后端 multipart 端点 `POST /roadshow/registrations/:id/media/:type` 中转落盘 | 响应 `mode = "direct"`，走预签名 PUT 直传 + `complete` 三步流程 |
 
-::: warning 回退不是「所有接口自动切本地」
-`POST /upload` 未启用对象存储时确实回退本地磁盘；但**路演素材直传**并非自动改用本地路径，而是通过 `upload-url` 响应中的 `mode` 字段显式告知客户端走 `direct`（预签名直传）还是 `local`（后端 multipart 中转）。客户端必须先读 `mode` 再决定上传方式。
+::: warning 先检查上传方式
+路演素材上传方式通过 `upload-url` 响应中的 `mode` 字段显式告知客户端走 `direct`（预签名直传）还是 `local`（后端 multipart 中转）。客户端必须先读 `mode` 再决定上传方式。
 :::
 
 ---
@@ -47,7 +44,7 @@
 **视频被禁用时的响应示例**
 
 ```bash
-curl -X POST http://localhost:3002/api/v1/roadshow/registrations/12/media/review-video/upload-url \
+curl -X POST http://127.0.0.1:3002/open/v2/roadshow/registrations/12/media/review-video/upload-url \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
   -d '{ "file_name": "review.mp4", "content_type": "video/mp4", "file_size": 10485760 }'
@@ -73,7 +70,7 @@ curl -X POST http://localhost:3002/api/v1/roadshow/registrations/12/media/review
 | `sessionId` | number | 否 | 关联场次 ID，用于对象存储目录归类 |
 
 ```bash
-curl -X POST http://localhost:3002/api/v1/upload \
+curl -X POST http://127.0.0.1:3002/open/v2/upload \
   -H "Authorization: Bearer <token>" \
   -F "file=@/path/to/audio.mp3" \
   -F "sessionId=1"
@@ -138,7 +135,7 @@ curl -X POST http://localhost:3002/api/v1/upload \
 | `file_size` | number | 是 | ≥ 1，且不超过该类型上限 |
 
 ```bash
-curl -X POST http://localhost:3002/api/v1/roadshow/registrations/12/media/audio/upload-url \
+curl -X POST http://127.0.0.1:3002/open/v2/roadshow/registrations/12/media/audio/upload-url \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
   -d '{
@@ -201,7 +198,7 @@ curl -X PUT "<upload_url>" \
 | `object_key` | string | 是 | 第 ① 步返回的 `object_key`，≤ 1024 |
 
 ```bash
-curl -X POST http://localhost:3002/api/v1/roadshow/registrations/12/media/audio/complete \
+curl -X POST http://127.0.0.1:3002/open/v2/roadshow/registrations/12/media/audio/complete \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
   -d '{ "object_key": "roadshow/roadshow/sessions/1/audio/dynamite-edit_a1b2c3d4.mp3" }'
@@ -224,7 +221,7 @@ curl -X POST http://localhost:3002/api/v1/roadshow/registrations/12/media/audio/
 | `file` | binary | 是 | 素材文件；`audio` ≤ 30MB，`review-video` ≤ 1GB，扩展名 / Content-Type 须匹配类型 |
 
 ```bash
-curl -X POST http://localhost:3002/api/v1/roadshow/registrations/12/media/audio \
+curl -X POST http://127.0.0.1:3002/open/v2/roadshow/registrations/12/media/audio \
   -H "Authorization: Bearer <token>" \
   -F "file=@/path/to/dynamite-edit.mp3"
 ```
@@ -292,7 +289,7 @@ TOS 私有桶对象不能直接公开访问。`access_url` 是后端用 HMAC 预
 | <span class="m m-get">GET</span> | `/admin/object-storage/access?url=<url>` | 为指定对象生成私有读签名（返回 `{ accessUrl, availability }`） |
 
 ::: warning secretUnreadable（密钥不可解密）
-`GET /admin/object-storage` 返回体含 `secretUnreadable: boolean`。为 `true` 时表示已存的 AccessKeySecret 因**配置加密密钥变化**（如轮换 `JWT_SECRET` 且未显式设置 `OBJECT_STORAGE_CONFIG_ENCRYPTION_KEY`）而无法解密，此时 `hasAccessKeySecret` 为 `false`，需在更新配置时**重新填写** `accessKeySecret`。详见 [快速开始 · 环境变量](/guide/getting-started)。
+`GET /admin/object-storage` 返回体含 `secretUnreadable: boolean`。为 `true` 时表示已存的 AccessKeySecret 因**配置加密密钥变化**（例如丢失原有 `OBJECT_STORAGE_CONFIG_ENCRYPTION_KEY`）而无法解密，此时 `hasAccessKeySecret` 为 `false`，需在更新配置时**重新填写** `accessKeySecret`。详见 [快速开始 · 环境变量](/guide/getting-started)。
 :::
 
 ### 更新配置
@@ -309,12 +306,12 @@ TOS 私有桶对象不能直接公开访问。`access_url` 是后端用 HMAC 预
 | `region` | string | 是 | 如 `cn-beijing`，格式 `^[a-z]{2,8}-[a-z0-9-]{2,50}$` |
 | `endpoint` | string | 是 | TOS 访问域名，如 `tos-cn-beijing.volces.com` |
 | `bucket` | string | 是 | 桶名，3–63 位小写字母 / 数字 / 中划线 |
-| `publicBaseUrl` | string | 否 | 完整 HTTP(S) 访问域名（用于公开读 URL 拼接） |
+| `publicBaseUrl` | string | 否 | 完整 HTTPS 访问根地址，不能包含账号、密码、查询或锚点（用于公开读 URL 拼接） |
 | `keyPrefix` | string | 是 | 对象根前缀（可为空串），仅字母 / 数字 / `/` / `-` / `_` |
 | `roadshowMediaNameTemplate` | string | 否 | 直传对象名模板，≤ 255 |
 
 ```bash
-curl -X PUT http://localhost:3002/api/v1/admin/object-storage \
+curl -X PUT http://127.0.0.1:3002/open/v2/admin/object-storage \
   -H "Authorization: Bearer <admin_token>" \
   -H "Content-Type: application/json" \
   -d '{
@@ -323,9 +320,9 @@ curl -X PUT http://localhost:3002/api/v1/admin/object-storage \
     "accessKeySecret": "your-secret",
     "region": "cn-beijing",
     "endpoint": "tos-cn-beijing.volces.com",
-    "bucket": "chaojifather-media",
+    "bucket": "example-media",
     "keyPrefix": "roadshow",
-    "publicBaseUrl": "https://media.chaojifather.me"
+    "publicBaseUrl": "https://media.example.org"
   }'
 ```
 
@@ -336,7 +333,7 @@ curl -X PUT http://localhost:3002/api/v1/admin/object-storage \
 对当前配置执行 `headBucket` 探测桶可达性与凭证有效性，返回测试结果。建议保存配置后立即调用验证。
 
 ```bash
-curl -X POST http://localhost:3002/api/v1/admin/object-storage/test \
+curl -X POST http://127.0.0.1:3002/open/v2/admin/object-storage/test \
   -H "Authorization: Bearer <admin_token>"
 ```
 
@@ -368,7 +365,7 @@ curl -X POST http://localhost:3002/api/v1/admin/object-storage/test \
 | `media_types` | string[] | 否 | 素材类型过滤，取值 `audio` / `review-video`；缺省表示全部类型 |
 
 ```bash
-curl -X POST http://localhost:3002/api/v1/admin/roadshow/registrations/media-download-manifest \
+curl -X POST http://127.0.0.1:3002/open/v2/admin/roadshow/registrations/media-download-manifest \
   -H "Authorization: Bearer <admin_token>" \
   -H "Content-Type: application/json" \
   -d '{ "ids": [12, 13, 14], "media_types": ["audio", "review-video"] }'
@@ -410,7 +407,7 @@ curl -X POST http://localhost:3002/api/v1/admin/roadshow/registrations/media-dow
 
 | 配置项 | 建议值 | 说明 |
 |--------|--------|------|
-| **允许来源（AllowedOrigin）** | 前端站点域名，如 `https://chaojifather.me`；调试期可临时用 `*` | 精确到协议 + 域名（+ 端口），生产**不建议**长期用 `*` |
+| **允许来源（AllowedOrigin）** | 前端站点域名，如 `https://example.org` | 精确到协议 + 域名（+ 端口），生产**不建议**长期用 `*` |
 | **允许方法（AllowedMethod）** | `GET`、`HEAD`、`PUT` | `PUT` 用于直传，`GET`/`HEAD` 用于私有读签名访问与 `HeadObject` 复核 |
 | **允许头（AllowedHeader）** | `*`（或至少 `Content-Type`、`Authorization`、`Content-Length`、`x-tos-*`） | 直传需携带 `Content-Type`；预签名相关头以 `x-tos-` 开头 |
 | **暴露头（ExposeHeader）** | `ETag`、`Content-Length`、`x-tos-request-id` | 便于前端读取上传结果与排障 |
@@ -423,7 +420,7 @@ curl -X POST http://localhost:3002/api/v1/admin/roadshow/registrations/media-dow
 ```xml
 <CORSConfiguration>
   <CORSRule>
-    <AllowedOrigin>https://chaojifather.me</AllowedOrigin>
+    <AllowedOrigin>https://example.org</AllowedOrigin>
     <AllowedMethod>GET</AllowedMethod>
     <AllowedMethod>HEAD</AllowedMethod>
     <AllowedMethod>PUT</AllowedMethod>

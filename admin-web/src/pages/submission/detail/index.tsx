@@ -4,7 +4,7 @@ import { ArrowLeftOutlined } from '@ant-design/icons';
 import { useParams, useNavigate } from 'react-router-dom';
 import { getSubmissionDetail, reviewSubmission } from '../../../services/submissions';
 import { SUBMISSION_STATUS_MAP } from '../../../config/constants';
-import PlayPartTag from '../../../components/common/PlayPartTag';
+import EntryTable from '../../../components/catalog/EntryTable';
 import dayjs from 'dayjs';
 
 const { Title } = Typography;
@@ -41,7 +41,6 @@ export default function SubmissionDetailPage() {
       extra={<Button type="primary" onClick={() => setReviewModal(true)}>审核</Button>}>
       <Descriptions column={2} bordered style={{ marginBottom: 24 }}>
         <Descriptions.Item label="用户">{data.user_nickname} ({data.username})</Descriptions.Item>
-        <Descriptions.Item label="手机">{data.user_phone || '-'}</Descriptions.Item>
         <Descriptions.Item label="场次">{data.session_name}</Descriptions.Item>
         <Descriptions.Item label="状态"><Tag color={statusConfig?.color}>{statusConfig?.label}</Tag></Descriptions.Item>
         <Descriptions.Item label="歌曲数">{data.songs?.length || 0}</Descriptions.Item>
@@ -49,13 +48,11 @@ export default function SubmissionDetailPage() {
         {data.review_comment && <Descriptions.Item label="审核备注" span={2}>{data.review_comment}</Descriptions.Item>}
       </Descriptions>
       <Title level={5}>歌曲列表</Title>
-      <Table dataSource={data.songs || []} rowKey="id" pagination={false} size="small"
-        columns={[
-          { title: '歌曲名', dataIndex: 'song_name' },
-          { title: '歌手', dataIndex: 'artist_name' },
-          { title: '段落', dataIndex: 'play_part', render: (v: number) => <PlayPartTag playPart={v} /> },
-          { title: '参考链接', dataIndex: 'reference_url', render: (v: string) => v ? <a href={v} target="_blank" rel="noreferrer">查看</a> : '-' },
-        ]} />
+      <EntryTable data={data} onChange={(entry, category) => {
+                setData((current: any) => current?.id !== data.id ? current : ({
+                  ...current, songs: current.songs.map((line: any) => line.id === entry ? { ...line, category } : line),
+                }));
+              }} />
       <Modal title="审核投稿" open={reviewModal} onCancel={() => setReviewModal(false)} onOk={() => form.submit()} destroyOnClose>
         <Form form={form} layout="vertical" onFinish={handleReview}>
           <Form.Item name="status" label="状态" rules={[{ required: true }]}>

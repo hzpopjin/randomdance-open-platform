@@ -49,7 +49,7 @@ export default function SessionListPage() {
         roadshow_selection_open_at: values.roadshow_selection_open_at
           ? values.roadshow_selection_open_at.format('YYYY-MM-DD HH:mm:ss')
           : null,
-        // 后端 assertRoadshowSelectionConfig 要求创建/更新时均为有效整数（TypeORM create 不会应用 DB 默认值）
+        // 表单默认值与关闭选位时的服务端默认值保持一致。
         roadshow_slot_minutes: Number(values.roadshow_slot_minutes ?? 5),
         roadshow_halftime_delay_minutes: Number(values.roadshow_halftime_delay_minutes ?? 60),
       };
@@ -100,7 +100,7 @@ export default function SessionListPage() {
 
   return (
     <Card title="场次管理" extra={<Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(null); form.resetFields(); if (isSuper) form.setFieldsValue({ organizer_id: organizers[0]?.id }); setModalOpen(true); }}>新建场次</Button>}>
-      <Table columns={columns} dataSource={data} rowKey="id" loading={loading}
+      <Table scroll={{ x: 850 }} columns={columns} dataSource={data} rowKey="id" loading={loading}
         pagination={{ current: page, total, pageSize: 10, onChange: fetchData }} />
       <Modal title={editing ? '编辑场次' : '新建场次'} open={modalOpen} onCancel={() => { setModalOpen(false); setEditing(null); }} onOk={handleSave} width={600}>
         <Form form={form} layout="vertical" initialValues={{ roadshow_selection_enabled: false, roadshow_slot_minutes: 5, roadshow_halftime_delay_minutes: 60 }}>

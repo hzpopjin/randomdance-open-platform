@@ -1,10 +1,7 @@
-# 路演选位 · 新增
+# 路演选位
 
 场次开启选位通道后，**已通过审核**的报名用户可在选位面板实时抢位、幂等取消；管理端可对整场演出顺序与位次进行可视化编排。
 
-::: warning 接口状态与真实前缀
-路演选位由后端并行实现，契约以本页为准。用户侧选位接口的真实控制器前缀为 **`roadshow/registrations`**（非 `roadshow`），因此完整路径为 `/api/v1/roadshow/registrations/:id/position(s)`。管理端编排前缀为 `admin/roadshow/registrations`。
-:::
 
 ## 概念模型
 
@@ -52,7 +49,7 @@
 **路径参数**：`id` — 报名 ID（registration id）
 
 ```bash
-curl http://localhost:3002/api/v1/roadshow/registrations/12/positions \
+curl http://127.0.0.1:3002/open/v2/roadshow/registrations/12/positions \
   -H "Authorization: Bearer <token>"
 ```
 
@@ -156,7 +153,7 @@ curl http://localhost:3002/api/v1/roadshow/registrations/12/positions \
 | `device_info` | object | 否 | 设备信息（可省略） |
 
 ```bash
-curl -X PUT http://localhost:3002/api/v1/roadshow/registrations/12/position \
+curl -X PUT http://127.0.0.1:3002/open/v2/roadshow/registrations/12/position \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
   -d '{ "position_id": 101 }'
@@ -189,7 +186,7 @@ curl -X PUT http://localhost:3002/api/v1/roadshow/registrations/12/position \
 **请求体**（可选）：`{ "device_info"?: object }`
 
 ```bash
-curl -X DELETE http://localhost:3002/api/v1/roadshow/registrations/12/position \
+curl -X DELETE http://127.0.0.1:3002/open/v2/roadshow/registrations/12/position \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
   -d '{}'
@@ -243,7 +240,7 @@ curl -X DELETE http://localhost:3002/api/v1/roadshow/registrations/12/position \
 **路径参数**：`sessionId` — 场次 ID
 
 ```bash
-curl http://localhost:3002/api/v1/admin/roadshow/registrations/arrangement/1 \
+curl http://127.0.0.1:3002/open/v2/admin/roadshow/registrations/arrangement/1 \
   -H "Authorization: Bearer <admin_token>"
 ```
 
@@ -332,7 +329,7 @@ curl http://localhost:3002/api/v1/admin/roadshow/registrations/arrangement/1 \
 约束：`items` 必须为数组，否则 `400` `请提供路演编排数据`；`section` 仅允许 `regular`/`halftime`；`position_no` 为正整数；同一 `(section, position_no)` 在提交项内不得重复，且提交项内的报名不得无效或重复，否则 `400` `编排数据中存在无效或重复的组`；当前时段可用位次不足时返回 `400` `当前时段位次不足，请刷新后重试`。
 
 ```bash
-curl -X PUT http://localhost:3002/api/v1/admin/roadshow/registrations/arrangement/1 \
+curl -X PUT http://127.0.0.1:3002/open/v2/admin/roadshow/registrations/arrangement/1 \
   -H "Authorization: Bearer <admin_token>" \
   -H "Content-Type: application/json" \
   -d '{

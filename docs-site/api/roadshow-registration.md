@@ -36,7 +36,7 @@
 **curl 示例**
 
 ```bash
-curl -X POST http://localhost:3002/api/v1/roadshow/registrations \
+curl -X POST http://127.0.0.1:3002/open/v2/roadshow/registrations \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
   -d '{
@@ -77,7 +77,7 @@ curl -X POST http://localhost:3002/api/v1/roadshow/registrations \
 **查询参数**：`page`（默认 1）、`page_size`（默认 10，≤100）
 
 ```bash
-curl "http://localhost:3002/api/v1/roadshow/registrations/mine?page=1&page_size=10" \
+curl "http://127.0.0.1:3002/open/v2/roadshow/registrations/mine?page=1&page_size=10" \
   -H "Authorization: Bearer <token>"
 ```
 
@@ -90,7 +90,7 @@ curl "http://localhost:3002/api/v1/roadshow/registrations/mine?page=1&page_size=
 **路径参数**：`id` — 报名 ID
 
 ```bash
-curl http://localhost:3002/api/v1/roadshow/registrations/12 \
+curl http://127.0.0.1:3002/open/v2/roadshow/registrations/12 \
   -H "Authorization: Bearer <token>"
 ```
 
@@ -140,7 +140,7 @@ curl http://localhost:3002/api/v1/roadshow/registrations/12 \
 | `sort_order` | string | 否 | `ASC` / `ascend` 升序，其余为降序（默认） |
 
 ```bash
-curl "http://localhost:3002/api/v1/admin/roadshow/registrations?page=1&page_size=10&status=approved&session_id=1&sort_by=sort_order&sort_order=ASC" \
+curl "http://127.0.0.1:3002/open/v2/admin/roadshow/registrations?page=1&page_size=10&status=approved&session_id=1&sort_by=sort_order&sort_order=ASC" \
   -H "Authorization: Bearer <admin_token>"
 ```
 
@@ -153,7 +153,7 @@ curl "http://localhost:3002/api/v1/admin/roadshow/registrations?page=1&page_size
 **路径参数**：`id` — 报名 ID
 
 ```bash
-curl http://localhost:3002/api/v1/admin/roadshow/registrations/12 \
+curl http://127.0.0.1:3002/open/v2/admin/roadshow/registrations/12 \
   -H "Authorization: Bearer <admin_token>"
 ```
 
@@ -175,7 +175,7 @@ curl http://localhost:3002/api/v1/admin/roadshow/registrations/12 \
 | `review_comment` | string | 否 | 审核意见，缺省置 `null` |
 
 ```bash
-curl -X PUT http://localhost:3002/api/v1/admin/roadshow/registrations/12/status \
+curl -X PUT http://127.0.0.1:3002/open/v2/admin/roadshow/registrations/12/status \
   -H "Authorization: Bearer <admin_token>" \
   -H "Content-Type: application/json" \
   -d '{ "status": "approved", "review_comment": "通过" }'
@@ -190,7 +190,7 @@ curl -X PUT http://localhost:3002/api/v1/admin/roadshow/registrations/12/status 
 **请求体**：`{ ids: number[], status: string, review_comment?: string }`
 
 ```bash
-curl -X POST http://localhost:3002/api/v1/admin/roadshow/registrations/batch \
+curl -X POST http://127.0.0.1:3002/open/v2/admin/roadshow/registrations/batch \
   -H "Authorization: Bearer <admin_token>" \
   -H "Content-Type: application/json" \
   -d '{ "ids": [12, 13, 14], "status": "approved" }'
@@ -205,7 +205,7 @@ curl -X POST http://localhost:3002/api/v1/admin/roadshow/registrations/batch \
 **请求体**：`Partial<Registration>`，仅传需更新字段（如 `song_name` / `group_name` / `contact_phone` / `song_format` 等）。
 
 ```bash
-curl -X PUT http://localhost:3002/api/v1/admin/roadshow/registrations/12 \
+curl -X PUT http://127.0.0.1:3002/open/v2/admin/roadshow/registrations/12 \
   -H "Authorization: Bearer <admin_token>" \
   -H "Content-Type: application/json" \
   -d '{ "contact_phone": "13900000000" }'
@@ -220,7 +220,7 @@ curl -X PUT http://localhost:3002/api/v1/admin/roadshow/registrations/12 \
 删除前会先清理该报名的对象存储素材与成员数据（素材清理失败仅告警，不阻断删除）。
 
 ```bash
-curl -X DELETE http://localhost:3002/api/v1/admin/roadshow/registrations/12 \
+curl -X DELETE http://127.0.0.1:3002/open/v2/admin/roadshow/registrations/12 \
   -H "Authorization: Bearer <admin_token>"
 ```
 
@@ -233,7 +233,7 @@ curl -X DELETE http://localhost:3002/api/v1/admin/roadshow/registrations/12 \
 **请求体**：`{ ids: number[] }`（为空返回 `400` `请提供要删除的ID列表`）。同样会逐个清理素材与成员数据。
 
 ```bash
-curl -X DELETE http://localhost:3002/api/v1/admin/roadshow/registrations/batch \
+curl -X DELETE http://127.0.0.1:3002/open/v2/admin/roadshow/registrations/batch \
   -H "Authorization: Bearer <admin_token>" \
   -H "Content-Type: application/json" \
   -d '{ "ids": [12, 13] }'
@@ -248,7 +248,7 @@ curl -X DELETE http://localhost:3002/api/v1/admin/roadshow/registrations/batch \
 **查询参数**：`session_id`（**必填**，缺省返回 `400` `请选择要导出的活动场次`）、`status`（可选）。返回 `.xlsx` 文件流（`Content-Disposition: attachment`），**非** `{code,message,data}` 包裹；导出列含编排顺序 `sort_order`、中场分隔与选位标签。详见 [数据导出](/api/export)。
 
 ```bash
-curl "http://localhost:3002/api/v1/admin/roadshow/registrations/export?session_id=1&status=approved" \
+curl "http://127.0.0.1:3002/open/v2/admin/roadshow/registrations/export?session_id=1&status=approved" \
   -H "Authorization: Bearer <admin_token>" -OJ
 ```
 

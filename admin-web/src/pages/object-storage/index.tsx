@@ -254,7 +254,7 @@ export default function ObjectStoragePage() {
             name="publicBaseUrl"
             label="公开访问根地址 / CDN 域名（可选）"
             extra="留空时使用 https://{bucket}.{endpoint}；现有客户端需要能够直接访问返回的文件 URL"
-            rules={[{ type: 'url', message: '请输入完整的 HTTP(S) URL' }]}
+            rules={[{ type: 'url', pattern: /^https:\/\//i, message: '请输入完整的 HTTPS URL' }]}
           >
             <Input placeholder="https://static.example.com" />
           </Form.Item>

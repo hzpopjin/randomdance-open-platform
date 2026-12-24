@@ -1,6 +1,6 @@
 {
-  "name": "chaojifather-docs-site",
-  "version": "1.0.0",
+  "name": "rd-open-platform-docs",
+  "version": "2.0.0",
   "private": true,
   "description": "随机舞蹈中文站开放平台 · 静态文档中心（VitePress）",
   "type": "module",

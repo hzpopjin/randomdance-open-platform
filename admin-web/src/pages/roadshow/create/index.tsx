@@ -13,6 +13,7 @@ export default function RoadshowCreatePage() {
   const [loading, setLoading] = useState(false);
   const [organizers, setOrganizers] = useState<any[]>([]);
   const [sessions, setSessions] = useState<any[]>([]);
+  const [sessionsLoading, setSessionsLoading] = useState(false);
   const navigate = useNavigate();
   // 监听已选主办方，变化时重拉其名下场次。
   const organizerId = Form.useWatch('organizer_id', form);
@@ -26,10 +27,13 @@ export default function RoadshowCreatePage() {
     // cancelled 守卫：快速切换主办方时，丢弃旧请求的后到响应，避免覆盖新场次列表。
     let cancelled = false;
     form.setFieldsValue({ session_id: undefined });
+    setSessions([]);
+    setSessionsLoading(organizerId != null);
     if (organizerId == null) { setSessions([]); return () => { cancelled = true; }; }
     getAvailableSessions(organizerId)
       .then((res) => { if (!cancelled) setSessions(res.data.list); })
-      .catch(() => { if (!cancelled) setSessions([]); });
+      .catch(() => { if (!cancelled) setSessions([]); })
+      .finally(() => { if (!cancelled) setSessionsLoading(false); });
     return () => { cancelled = true; };
   }, [organizerId, form]);
 
@@ -64,7 +68,7 @@ export default function RoadshowCreatePage() {
           <Select placeholder="请选择主办方" options={organizers.map((o) => ({ value: o.id, label: o.name }))} />
         </Form.Item>
         <Form.Item name="session_id" label="活动场次" rules={[{ required: true, message: '请选择场次' }]}>
-          <Select placeholder={organizerId == null ? '请先选择主办方' : '请选择活动场次'} disabled={organizerId == null} options={sessions.map((s) => ({ value: s.id, label: `${s.name}（${s.event_date?.slice(0,10)}）` }))} />
+          <Select placeholder={organizerId == null ? '请先选择主办方' : '请选择活动场次'} disabled={organizerId == null || sessionsLoading} loading={sessionsLoading} options={sessions.map((s) => ({ value: s.id, label: `${s.name}（${s.event_date?.slice(0,10)}）` }))} />
         </Form.Item>
         <Form.Item name="song_name" label="表演歌曲" rules={[{ required: true, message: '请输入歌曲名' }]}>
           <Input placeholder="请输入表演歌曲名" />
@@ -88,12 +92,16 @@ export default function RoadshowCreatePage() {
         <Form.Item name="contact_phone" label="联系方式" rules={[{ required: true, message: '请输入联系方式' }]}>
           <Input placeholder="请输入手机号" />
         </Form.Item>
-        <Form.List name="members" initialValue={[{ member_name: '', position: '' }]}>
-          {(fields, { add, remove }) => (
+        <Form.List name="members" initialValue={[{ member_name: '', position: '' }]} rules={[{
+          validator: async (_, members) => {
+            if (!members?.length) throw new Error('至少需要一位成员');
+          },
+        }]}>
+          {(fields, { add, remove }, { errors }) => (
             <>
               {fields.map((field) => (
                 <Space key={field.key} align="baseline" style={{ display: 'flex', marginBottom: 8 }}>
-                  <Form.Item name={[field.name, 'member_name']} rules={[{ required: true, message: '请输入成员名' }]}>
+                  <Form.Item name={[field.name, 'member_name']} rules={[{ required: true, whitespace: true, message: '请输入成员名' }, { max: 64, message: '成员名不能超过64个字符' }]}>
                     <Input placeholder="成员姓名" />
                   </Form.Item>
                   <Form.Item name={[field.name, 'position']}>
@@ -103,6 +111,7 @@ export default function RoadshowCreatePage() {
                 </Space>
               ))}
               <Button type="dashed" onClick={() => add()} icon={<PlusOutlined />} block>添加成员</Button>
+              <Form.ErrorList errors={errors} />
             </>
           )}
         </Form.List>
@@ -127,13 +136,21 @@ export default function RoadshowCreatePage() {
 
   const next = async () => {
     try {
-      const fields = current === 0 ? ['organizer_id', 'session_id', 'song_name', 'artist_name', 'group_name', 'song_format'] : current === 1 ? ['contact_phone'] : [];
-      if (fields.length) await form.validateFields(fields);
+      const fields = current === 0 ? ['organizer_id', 'session_id', 'song_name', 'artist_name', 'group_name', 'song_format'] : current === 1 ? ['contact_phone', 'members'] : [];
+      if (fields.length) await form.validateFields(fields, { recursive: true });
       setCurrent(current + 1);
     } catch {}
   };
 
   const prev = () => setCurrent(current - 1);
+
+  const onFinishFailed = ({ errorFields }: { errorFields: { name: (string | number)[] }[] }) => {
+    const performanceFields = ['organizer_id', 'session_id', 'song_name', 'artist_name', 'group_name', 'song_format', 'edited_file_url'];
+    const memberFields = ['contact_phone', 'members', 'has_other_performance', 'other_performance_detail'];
+    const errorSteps = errorFields.map(({ name }) => performanceFields.includes(String(name[0]))
+      ? 0 : memberFields.includes(String(name[0])) ? 1 : 2);
+    if (errorSteps.length) setCurrent(Math.min(...errorSteps));
+  };
 
   return (
     <div className="rd-page-shell" style={{ padding: '32px 0' }}>
@@ -142,8 +159,10 @@ export default function RoadshowCreatePage() {
         <Card className="rd-glass-card" style={{ borderRadius: 24 }} styles={{ body: { padding: 32 } }}>
           <Title level={3} style={{ marginBottom: 24 }}>路演报名</Title>
           <Steps current={current} items={steps.map((s) => ({ title: s.title }))} style={{ marginBottom: 32 }} />
-          <Form form={form} layout="vertical" onFinish={onFinish}>
-            {steps[current].content}
+          <Form form={form} layout="vertical" onFinish={onFinish} onFinishFailed={onFinishFailed}>
+            {steps.map((step, index) => (
+              <div key={step.title} hidden={current !== index}>{step.content}</div>
+            ))}
             <div style={{ marginTop: 24, display: 'flex', justifyContent: 'space-between' }}>
               {current > 0 ? <Button onClick={prev}>上一步</Button> : <span />}
               {current < steps.length - 1 ? (
